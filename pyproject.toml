@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dadosmercadoestr"
+version = "0.1.0"
+description = "Coletor de dados macro abertos (Brasil e externo) para cenários ICAAP"
+requires-python = ">=3.11"
+dependencies = [
+    "duckdb>=1.0",
+    "pandas>=2.2",
+    "pyyaml>=6",
+    "python-dotenv>=1.0",
+    "requests>=2.31",
+    "tenacity>=8",
+    "typer>=0.12",
+    "yfinance>=0.2.65",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+dme = "dadosmercadoestr.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["live: acessa as fontes reais pela internet"]

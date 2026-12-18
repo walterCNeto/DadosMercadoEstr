@@ -1,0 +1,86 @@
+"""CLI `dme`."""
+
+from datetime import datetime
+from typing import Optional
+
+import typer
+from dotenv import load_dotenv
+
+from . import catalog, config, log, quality, runner
+from .store import Store
+
+app = typer.Typer(add_completion=False, no_args_is_help=True)
+
+
+@app.callback()
+def main() -> None:
+    """Coletor de dados macro abertos (ICAAP)."""
+    load_dotenv(config.root() / ".env")
+    log.setup()
+
+
+def _select(all_: bool, id_: str | None, fonte: str | None):
+    if sum([all_, id_ is not None, fonte is not None]) != 1:
+        raise typer.BadParameter("informe exatamente um: --all, --id ou --fonte")
+    items = catalog.load()
+    if id_ is not None:
+        items = [i for i in items if i.id == id_]
+    if fonte is not None:
+        items = [i for i in items if i.fonte == fonte]
+    if not items:
+        raise typer.BadParameter("nenhum indicador corresponde ao filtro")
+    return items
+
+
+@app.command()
+def update(
+    all_: bool = typer.Option(False, "--all"),
+    id_: Optional[str] = typer.Option(None, "--id"),
+    fonte: Optional[str] = typer.Option(None, "--fonte"),
+    start: Optional[datetime] = typer.Option(None, help="força a data inicial"),
+    strict: bool = typer.Option(False, help="código de saída 1 se alguma série falhar"),
+) -> None:
+    """Baixa as séries e grava novas vintages."""
+    items = _select(all_, id_, fonte)
+    with Store(config.db_path()) as store:
+        result = runner.update(
+            items, store, config.export_dir(), start.date() if start else None
+        )
+        quality.report(catalog.load(), store, config.data_dir() / "quality_report.csv")
+    typer.echo(
+        f"ok={len(result.ok)} falhas={len(result.failed)} linhas_novas={result.rows}"
+    )
+    for key, msg in result.failed.items():
+        typer.echo(f"  {key}: {msg}")
+    if result.failed and (strict or not result.ok):
+        raise typer.Exit(1)
+
+
+@app.command("validate-catalog")
+def validate_catalog() -> None:
+    """Valida catalog/indicators.yaml."""
+    entries = catalog.load_raw()
+    errors = catalog.validate(entries)
+    for err in errors:
+        typer.echo(err)
+    if errors:
+        raise typer.Exit(1)
+    counts = {s: sum(e["status"] == s for e in entries) for s in sorted(catalog.STATUS)}
+    typer.echo(f"catálogo válido: {len(entries)} indicadores {counts}")
+
+
+@app.command()
+def export(
+    id_: Optional[str] = typer.Option(None, "--id"),
+    all_: bool = typer.Option(False, "--all"),
+    fmt: str = typer.Option("parquet", "--format", help="parquet|csv"),
+    vintages: bool = typer.Option(False, help="inclui todas as vintages"),
+) -> None:
+    """Exporta para data/export."""
+    if fmt not in ("parquet", "csv"):
+        raise typer.BadParameter("use parquet ou csv")
+    items = _select(all_, id_, None)
+    with Store(config.db_path()) as store:
+        for ind in items:
+            path = store.export(ind.id, config.export_dir(), fmt, vintages)
+            typer.echo(str(path) if path else f"sem dados: {ind.id}")

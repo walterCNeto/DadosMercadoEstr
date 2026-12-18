@@ -1,0 +1,10 @@
+# de data/ só os parquet de export são versionados
+data/*
+data/*.duckdb
+!data/export/
+data/export/*
+!data/export/*.parquet
+.env
+__pycache__/
+*.egg-info/
+.pytest_cache/
