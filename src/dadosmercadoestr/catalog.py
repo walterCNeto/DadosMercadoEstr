@@ -11,6 +11,7 @@ BLOCOS = {"BRA", "EXT"}
 FONTES = {"sgs", "sidra", "focus", "ipeadata", "fred", "yfinance", "comexstat", "derivada"}
 FREQUENCIAS = {"D", "W", "M", "Q", "A"}
 STATUS = {"ok", "proxy", "pendente", "historico"}
+AGREGACOES = {"fim", "media", "soma", "composta"}
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,7 @@ class Indicator:
     status: str
     nota: str = ""
     derivada: str = ""
+    agregacao_anual: str = ""
 
 
 def _expand(raw: dict) -> list[dict]:
@@ -57,7 +59,7 @@ def validate(entries: list[dict]) -> list[str]:
     seen: set[str] = set()
     for i, e in enumerate(entries):
         ref = e.get("id") or f"#{i}"
-        optional = {"nota", "derivada"}
+        optional = {"nota", "derivada", "agregacao_anual"}
         if e.get("fonte") == "derivada":
             optional.add("codigo")
         missing = [k for k in known if k not in optional and k not in e]
@@ -78,6 +80,9 @@ def validate(entries: list[dict]) -> list[str]:
         ):
             if e[key] not in allowed:
                 errors.append(f"{ref}: {key}={e[key]!r} inválido {sorted(allowed)}")
+        agg = e.get("agregacao_anual")
+        if agg and agg not in AGREGACOES:
+            errors.append(f"{ref}: agregacao_anual={agg!r} inválido {sorted(AGREGACOES)}")
         if not isinstance(e["icaap"], bool):
             errors.append(f"{ref}: icaap deve ser booleano")
         if e["fonte"] == "derivada":
