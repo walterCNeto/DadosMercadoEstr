@@ -31,6 +31,7 @@ class Base:
     nota: dict
     satelites: pd.DataFrame
     data_focus: pd.Timestamp
+    corrente: pd.Series  # estimativa do ano anterior ao horizonte
 
 
 def tipo_choque(ind, serie: pd.Series) -> str:
@@ -175,4 +176,5 @@ def construir(catalogo, series: dict, anos=ANOS) -> Base:
         index=[i.id for i in icaap],
         columns=list(anos),
     )
-    return Base(valores, origem, nota, pd.DataFrame(equacoes), max(datas))
+    ponte = pd.Series({i.id: caminhos[i.id].loc[corrente] for i in icaap}, dtype=float)
+    return Base(valores, origem, nota, pd.DataFrame(equacoes), max(datas), ponte)

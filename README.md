@@ -65,6 +65,30 @@ Códigos, unidades e notas em [`catalog/indicators.yaml`](catalog/indicators.yam
 | Yahoo Finance | `ibovespa` |
 | MDIC Comex Stat | `balanca_comercial` |
 
+## Cenários (2027–2029)
+
+```powershell
+dme cenarios listar-episodios
+dme cenarios gerar                                   # pior episódio, severidade 1.0
+dme cenarios gerar --severidade 1.5 --episodio gfc_2008
+```
+
+Saídas em `cenarios/output/` (não versionadas): `cenarios_AAAAMMDD.xlsx` (abas `cenarios`,
+`metadados`, `satelites`), `.csv`, `.png` e `satelites.csv`.
+
+- **Anualização** pelo campo `agregacao_anual` do catálogo: `fim`, `media`, `soma` ou `composta`.
+- **Base:** IPCA, PIB, Selic e câmbio pela mediana Focus mais recente; `ptax_media_mensal` é a
+  média dos câmbios de fim de ano t-1 e t. `sp500`, `vix`, `ust10`, `fed_funds`, `eurusd`,
+  `cds_5a` e `embi_br` repetem o último valor; `pib_eua`, a média dos últimos 4 trimestres.
+  Derivadas seguem a identidade do catálogo.
+- **Satélites:** OLS anual até o último ano encerrado, com 1 ou 2 regressores entre PIB, Selic,
+  IPCA, variação do câmbio e a própria defasagem (a defasagem conta no limite), escolhidos por
+  AICc. Níveis entram como variação log. O ano corrente é o ano móvel até o último dado.
+- **Estresse:** [`cenarios/episodios.yaml`](cenarios/episodios.yaml). Choque = bloco de 12 meses
+  do episódio menos a média dos 3 blocos anteriores (em log para níveis, em diferença para taxas,
+  pp, spreads, fluxos e séries que cruzam zero). Vale o episódio inteiro com menor PIB acumulado.
+  Sem dado: `NaN`, com aviso na coluna `sinalizacao`.
+
 ## Limitações
 
 - `embi_br`: série congelada, inativa no Ipeadata desde julho/2024 (`status: historico`).

@@ -11,6 +11,8 @@ from . import catalog, config, log, quality, runner
 from .store import Store
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
+cenarios_app = typer.Typer(no_args_is_help=True, help="Cenários base e estresse (ICAAP).")
+app.add_typer(cenarios_app, name="cenarios")
 
 
 @app.callback()
@@ -110,3 +112,31 @@ def export(
         for ind in items:
             path = store.export(ind.id, config.export_dir(), fmt, vintages)
             typer.echo(str(path) if path else f"sem dados: {ind.id}")
+
+
+@cenarios_app.command("gerar")
+def gerar_cenarios(
+    severidade: float = typer.Option(1.0, min=0.0, help="multiplica os choques"),
+    episodio: Optional[str] = typer.Option(None, help="padrão: pior PIB acumulado"),
+) -> None:
+    """Gera a tabela ICAAP, as satélites e a figura em cenarios/output."""
+    from .cenarios import saida  # matplotlib só quando preciso
+
+    try:
+        res = saida.gerar(severidade, episodio)
+    except ValueError as exc:
+        typer.echo(f"erro: {exc}", err=True)
+        raise typer.Exit(1)
+    typer.echo(res.tabela[saida.COLUNAS_TELA].to_string(index=False, float_format="%.3f"))
+    typer.echo(f"episódio: {res.episodio.id} (severidade {severidade})")
+    for caminho in res.arquivos:
+        typer.echo(str(caminho))
+
+
+@cenarios_app.command("listar-episodios")
+def listar_episodios() -> None:
+    """Mostra os episódios de cenarios/episodios.yaml."""
+    from .cenarios import estresse
+
+    for e in estresse.carregar_episodios():
+        typer.echo(f"{e.id:<16} {e.inicio:%Y-%m} a {e.fim:%Y-%m}  {e.nome}")
