@@ -145,8 +145,9 @@ def test_comexstat_balance(monkeypatch):
         fob = "30" if kwargs["json"]["flow"] == "export" else "20"
         return {"data": {"list": [{"year": "2026", "monthNumber": "02", "metricFOB": fob}]}}
 
-    mock(monkeypatch, response)
+    calls = mock(monkeypatch, response)
     check(comexstat.fetch("balanca", START, END), [10.0])
+    assert calls[0][1]["json"]["period"] == {"from": "2026-01", "to": "2026-12"}
 
 
 def test_yfinance(monkeypatch):

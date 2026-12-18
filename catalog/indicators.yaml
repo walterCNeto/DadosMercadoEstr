@@ -1,1 +1,468 @@
-[]
+# Catálogo de indicadores. Campos: id, nome, bloco (BRA/EXT), fonte, codigo,
+# frequencia (D/W/M/Q/A), unidade, transformacao, icaap, status (ok|proxy|pendente), nota.
+# Os valores são armazenados como vêm da fonte; `transformacao` indica o
+# tratamento sugerido na análise (nivel, var_aa, acum_12m, soma_12m).
+# `horizontes: [0, 1]` gera um indicador por ano à frente (id_a0, id_a1).
+- id: pib_real_aa
+  nome: PIB real, trimestre vs mesmo trimestre do ano anterior
+  bloco: BRA
+  fonte: sidra
+  codigo: t/5932/n1/all/v/6561/c11255/90707
+  frequencia: Q
+  unidade: '%'
+  transformacao: nivel
+  icaap: true
+  status: ok
+- id: pib_real_tri
+  nome: PIB real, trimestre vs trimestre anterior (dessazonalizado)
+  bloco: BRA
+  fonte: sidra
+  codigo: t/5932/n1/all/v/6564/c11255/90707
+  frequencia: Q
+  unidade: '%'
+  transformacao: nivel
+  icaap: false
+  status: ok
+- id: desemprego
+  nome: Taxa de desocupação (PNAD Contínua, trimestre móvel)
+  bloco: BRA
+  fonte: sgs
+  codigo: '24369'
+  frequencia: M
+  unidade: '%'
+  transformacao: nivel
+  icaap: true
+  status: ok
+- id: pim
+  nome: PIM-PF indústria geral, índice com ajuste sazonal
+  bloco: BRA
+  fonte: sidra
+  codigo: t/8888/n1/all/v/12607/c544/129314
+  frequencia: M
+  unidade: índice 2022=100
+  transformacao: var_aa
+  icaap: true
+  status: ok
+- id: pmc_ampliado
+  nome: PMC varejo ampliado, volume com ajuste sazonal
+  bloco: BRA
+  fonte: sidra
+  codigo: t/8881/n1/all/v/7170/c11046/56736
+  frequencia: M
+  unidade: índice 2022=100
+  transformacao: var_aa
+  icaap: true
+  status: ok
+- id: pms
+  nome: PMS volume de serviços, com ajuste sazonal
+  bloco: BRA
+  fonte: sidra
+  codigo: t/5906/n1/all/v/7168/c11046/56726
+  frequencia: M
+  unidade: índice 2022=100
+  transformacao: var_aa
+  icaap: true
+  status: ok
+- id: confianca_empresarial
+  nome: ICEI geral (CNI)
+  bloco: BRA
+  fonte: ipeadata
+  codigo: CNI12_ICEIGER12
+  frequencia: M
+  unidade: índice
+  transformacao: nivel
+  icaap: true
+  status: ok
+  nota: ICEI/CNI no lugar da sondagem FGV (paga). Ipeadata porque o SGS 7341 só traz um ponto por trimestre.
+- id: confianca_consumidor
+  nome: Índice de Confiança do Consumidor (Fecomercio-SP)
+  bloco: BRA
+  fonte: sgs
+  codigo: '4393'
+  frequencia: M
+  unidade: índice
+  transformacao: nivel
+  icaap: true
+  status: ok
+  nota: ICC Fecomercio-SP no lugar da sondagem FGV (paga).
+- id: primario_rs
+  nome: Resultado primário do setor público consolidado, fluxo mensal
+  bloco: BRA
+  fonte: sgs
+  codigo: '4649'
+  frequencia: M
+  unidade: R$ milhões
+  transformacao: soma_12m
+  icaap: true
+  status: ok
+  nota: 'Critério NFSP: valor positivo = déficit; negativo = superávit.'
+- id: primario_pib
+  nome: Resultado primário do setor público consolidado, 12 meses
+  bloco: BRA
+  fonte: sgs
+  codigo: '5793'
+  frequencia: M
+  unidade: '% PIB'
+  transformacao: nivel
+  icaap: true
+  status: ok
+  nota: 'Critério NFSP: valor positivo = déficit; negativo = superávit.'
+- id: dbgg_pib
+  nome: Dívida bruta do governo geral
+  bloco: BRA
+  fonte: sgs
+  codigo: '13762'
+  frequencia: M
+  unidade: '% PIB'
+  transformacao: nivel
+  icaap: true
+  status: ok
+- id: balanca_comercial
+  nome: Balança comercial (exportações - importações, FOB)
+  bloco: BRA
+  fonte: comexstat
+  codigo: balanca
+  frequencia: M
+  unidade: US$
+  transformacao: soma_12m
+  icaap: true
+  status: ok
+- id: ptax
+  nome: PTAX venda, US$
+  bloco: BRA
+  fonte: sgs
+  codigo: '1'
+  frequencia: D
+  unidade: R$/US$
+  transformacao: nivel
+  icaap: true
+  status: ok
+- id: ipca
+  nome: IPCA
+  bloco: BRA
+  fonte: sgs
+  codigo: '433'
+  frequencia: M
+  unidade: '% a.m.'
+  transformacao: acum_12m
+  icaap: true
+  status: ok
+- id: ipca_livres
+  nome: IPCA itens livres
+  bloco: BRA
+  fonte: sgs
+  codigo: '11428'
+  frequencia: M
+  unidade: '% a.m.'
+  transformacao: acum_12m
+  icaap: true
+  status: ok
+- id: igpm
+  nome: IGP-M
+  bloco: BRA
+  fonte: sgs
+  codigo: '189'
+  frequencia: M
+  unidade: '% a.m.'
+  transformacao: acum_12m
+  icaap: true
+  status: ok
+- id: selic_meta
+  nome: Meta Selic
+  bloco: BRA
+  fonte: sgs
+  codigo: '432'
+  frequencia: D
+  unidade: '% a.a.'
+  transformacao: nivel
+  icaap: true
+  status: ok
+- id: selic_diaria
+  nome: Taxa Selic diária efetiva
+  bloco: BRA
+  fonte: sgs
+  codigo: '11'
+  frequencia: D
+  unidade: '% a.d.'
+  transformacao: nivel
+  icaap: false
+  status: ok
+- id: endividamento_pf_renda
+  nome: Endividamento das famílias / renda 12 meses (RNDBF)
+  bloco: BRA
+  fonte: sgs
+  codigo: '29037'
+  frequencia: M
+  unidade: '%'
+  transformacao: nivel
+  icaap: true
+  status: ok
+- id: credito_total
+  nome: Saldo da carteira de crédito total
+  bloco: BRA
+  fonte: sgs
+  codigo: '20539'
+  frequencia: M
+  unidade: R$ milhões
+  transformacao: var_aa
+  icaap: false
+  status: ok
+- id: credito_total_pib
+  nome: Crédito total / PIB
+  bloco: BRA
+  fonte: sgs
+  codigo: '20622'
+  frequencia: M
+  unidade: '% PIB'
+  transformacao: nivel
+  icaap: true
+  status: ok
+- id: credito_pj_pib
+  nome: Crédito PJ / PIB
+  bloco: BRA
+  fonte: sgs
+  codigo: '20623'
+  frequencia: M
+  unidade: '% PIB'
+  transformacao: nivel
+  icaap: true
+  status: ok
+- id: credito_pf_pib
+  nome: Crédito PF / PIB
+  bloco: BRA
+  fonte: sgs
+  codigo: '20624'
+  frequencia: M
+  unidade: '% PIB'
+  transformacao: nivel
+  icaap: true
+  status: ok
+- id: inad_pf_livres
+  nome: Inadimplência PF, recursos livres
+  bloco: BRA
+  fonte: sgs
+  codigo: '21112'
+  frequencia: M
+  unidade: '%'
+  transformacao: nivel
+  icaap: true
+  status: ok
+- id: inad_pj_livres
+  nome: Inadimplência PJ, recursos livres
+  bloco: BRA
+  fonte: sgs
+  codigo: '21086'
+  frequencia: M
+  unidade: '%'
+  transformacao: nivel
+  icaap: true
+  status: ok
+- id: inad_total_livres
+  nome: Inadimplência total, recursos livres
+  bloco: BRA
+  fonte: sgs
+  codigo: '21085'
+  frequencia: M
+  unidade: '%'
+  transformacao: nivel
+  icaap: true
+  status: ok
+- id: ibovespa
+  nome: Ibovespa (fechamento)
+  bloco: BRA
+  fonte: yfinance
+  codigo: ^BVSP
+  frequencia: D
+  unidade: pontos
+  transformacao: nivel
+  icaap: true
+  status: ok
+- id: embi_br
+  nome: EMBI+ Risco-Brasil (JP Morgan)
+  bloco: BRA
+  fonte: ipeadata
+  codigo: JPM366_EMBI366
+  frequencia: D
+  unidade: pontos-base
+  transformacao: nivel
+  icaap: true
+  status: pendente
+  nota: 'Série INATIVA no Ipeadata: último valor em 2024-07-30. Há só histórico; sem substituto gratuito
+    para o Brasil.'
+- id: cds_5a
+  nome: 'CDS Brasil 5 anos (proxy: spread de emergentes)'
+  bloco: BRA
+  fonte: fred
+  codigo: BAMLEMCBPIOAS
+  frequencia: D
+  unidade: '%'
+  transformacao: nivel
+  icaap: true
+  status: proxy
+  nota: 'Sem CDS gratuito e EMBI+ descontinuado. Proxy FRACA: OAS ICE BofA de corporativos emergentes,
+    não é risco soberano do Brasil. FRED limita o histórico das séries ICE.'
+- id: crb
+  nome: 'Commodities (proxy: IC-Br)'
+  bloco: BRA
+  fonte: sgs
+  codigo: '27574'
+  frequencia: M
+  unidade: índice
+  transformacao: var_aa
+  icaap: true
+  status: proxy
+  nota: CRB é pago. IC-Br (BCB) é índice de commodities em R$, inclui efeito do câmbio.
+- id: focus_ipca
+  nome: Focus IPCA, mediana
+  bloco: BRA
+  fonte: focus
+  codigo: anual:IPCA:{h}
+  frequencia: D
+  unidade: '% no ano'
+  transformacao: nivel
+  icaap: false
+  status: ok
+  horizontes: &id001
+  - 0
+  - 1
+  - 2
+  - 3
+- id: focus_top5_ipca
+  nome: Focus Top5 (longo prazo) IPCA, mediana
+  bloco: BRA
+  fonte: focus
+  codigo: top5:IPCA:{h}:L
+  frequencia: D
+  unidade: '% no ano'
+  transformacao: nivel
+  icaap: false
+  status: ok
+  horizontes: *id001
+- id: focus_pib
+  nome: Focus PIB, mediana
+  bloco: BRA
+  fonte: focus
+  codigo: anual:PIB Total:{h}
+  frequencia: D
+  unidade: '% no ano'
+  transformacao: nivel
+  icaap: false
+  status: ok
+  horizontes: *id001
+- id: focus_top5_pib
+  nome: Focus Top5 (longo prazo) PIB, mediana
+  bloco: BRA
+  fonte: focus
+  codigo: top5:PIB Total:{h}:L
+  frequencia: D
+  unidade: '% no ano'
+  transformacao: nivel
+  icaap: false
+  status: ok
+  horizontes: *id001
+- id: focus_selic
+  nome: Focus Selic fim de período, mediana
+  bloco: BRA
+  fonte: focus
+  codigo: anual:Selic:{h}
+  frequencia: D
+  unidade: '% a.a.'
+  transformacao: nivel
+  icaap: false
+  status: ok
+  horizontes: *id001
+- id: focus_top5_selic
+  nome: Focus Top5 (longo prazo) Selic fim de período, mediana
+  bloco: BRA
+  fonte: focus
+  codigo: top5:Selic:{h}:L
+  frequencia: D
+  unidade: '% a.a.'
+  transformacao: nivel
+  icaap: false
+  status: ok
+  horizontes: *id001
+- id: focus_cambio
+  nome: Focus Câmbio, mediana
+  bloco: BRA
+  fonte: focus
+  codigo: anual:Câmbio:{h}
+  frequencia: D
+  unidade: R$/US$
+  transformacao: nivel
+  icaap: false
+  status: ok
+  horizontes: *id001
+- id: focus_top5_cambio
+  nome: Focus Top5 (longo prazo) Câmbio, mediana
+  bloco: BRA
+  fonte: focus
+  codigo: top5:Câmbio:{h}:L
+  frequencia: D
+  unidade: R$/US$
+  transformacao: nivel
+  icaap: false
+  status: ok
+  horizontes: *id001
+- id: pib_eua
+  nome: PIB real EUA, variação trimestral anualizada
+  bloco: EXT
+  fonte: fred
+  codigo: A191RL1Q225SBEA
+  frequencia: Q
+  unidade: '% a.a.'
+  transformacao: nivel
+  icaap: true
+  status: ok
+- id: sp500
+  nome: S&P 500
+  bloco: EXT
+  fonte: fred
+  codigo: SP500
+  frequencia: D
+  unidade: pontos
+  transformacao: nivel
+  icaap: true
+  status: ok
+  nota: FRED publica só os últimos 10 anos.
+- id: fed_funds
+  nome: Fed Funds efetiva
+  bloco: EXT
+  fonte: fred
+  codigo: DFF
+  frequencia: D
+  unidade: '% a.a.'
+  transformacao: nivel
+  icaap: true
+  status: ok
+- id: ust10
+  nome: Treasury 10 anos
+  bloco: EXT
+  fonte: fred
+  codigo: DGS10
+  frequencia: D
+  unidade: '% a.a.'
+  transformacao: nivel
+  icaap: true
+  status: ok
+- id: vix
+  nome: VIX
+  bloco: EXT
+  fonte: fred
+  codigo: VIXCLS
+  frequencia: D
+  unidade: pontos
+  transformacao: nivel
+  icaap: true
+  status: ok
+- id: eurusd
+  nome: EUR/USD
+  bloco: EXT
+  fonte: fred
+  codigo: DEXUSEU
+  frequencia: D
+  unidade: US$/EUR
+  transformacao: nivel
+  icaap: true
+  status: ok
+  nota: 'Divulgação semanal pelo FRED: defasagem de cerca de uma semana.'

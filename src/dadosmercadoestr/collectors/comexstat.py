@@ -25,7 +25,9 @@ def _flow(flow: str, ini: str, fim: str) -> dict:
 
 
 def fetch(codigo: str, start: date, end: date):
-    ini, fim = start.strftime("%Y-%m"), end.strftime("%Y-%m")
+    # a API aplica o intervalo de meses dentro de cada ano: 2025-12..2026-12
+    # devolveria só dezembro. Pede anos inteiros e filtra depois.
+    ini, fim = f"{start.year}-01", f"{end.year}-12"
     if codigo == "balanca":
         exp, imp = _flow("export", ini, fim), _flow("import", ini, fim)
         series = {m: exp[m] - imp[m] for m in exp.keys() & imp.keys()}

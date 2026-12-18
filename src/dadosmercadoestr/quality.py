@@ -7,7 +7,7 @@ import pandas as pd
 
 # idade máxima (dias) da última data de referência, incluindo a defasagem
 # normal de publicação
-STALE_DAYS = {"D": 10, "W": 21, "M": 100, "Q": 260, "A": 800}
+STALE_DAYS = {"D": 10, "W": 21, "M": 120, "Q": 260, "A": 800}
 GAP_DAYS = {"D": 10, "W": 14, "M": 45, "Q": 135, "A": 550}
 Z_LIMIT = 5.0
 COLUMNS = ["indicator_id", "status", "check", "date", "value", "detail"]

@@ -9,7 +9,6 @@ from .log import event, redact
 
 TIMEOUT = 90
 ATTEMPTS = 5
-HEADERS = {"User-Agent": "dadosmercadoestr/0.1"}
 
 
 class RetryableError(Exception):
@@ -42,9 +41,7 @@ def request(method: str, url: str, *, parse="json", empty_status=(), **kwargs):
     )
     for attempt in retrying:
         with attempt:
-            resp = requests.request(
-                method, url, timeout=TIMEOUT, headers=HEADERS, **kwargs
-            )
+            resp = requests.request(method, url, timeout=TIMEOUT, **kwargs)
             if resp.status_code in empty_status:
                 return None
             if resp.status_code == 429 or resp.status_code >= 500:
