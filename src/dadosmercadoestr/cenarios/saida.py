@@ -22,7 +22,7 @@ FIGURA = [
     ("pib_real_aa", "PIB real (% a.a.)"),
     ("ipca", "IPCA (% no ano)"),
     ("selic_meta", "Selic, fim de ano (% a.a.)"),
-    ("ptax", "Câmbio, fim de ano (R$/US$)"),
+    ("ptax", r"Câmbio, fim de ano (R\$/US\$)"),
     ("desemprego", "Desemprego, média (%)"),
     ("inad_pf_livres", "Inadimplência PF livres (%)"),
     ("inad_pj_livres", "Inadimplência PJ livres (%)"),
