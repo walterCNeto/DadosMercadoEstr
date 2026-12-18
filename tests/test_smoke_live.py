@@ -2,7 +2,8 @@
 
     pytest -m live -s
 
-Séries `pendente` (sem fonte gratuita ativa) não são exigidas; são listadas.
+Séries `pendente` e `historico` (sem fonte ativa) não são exigidas; são listadas.
+Derivadas não têm fonte própria.
 """
 
 from datetime import date, timedelta
@@ -24,7 +25,9 @@ def test_every_series_returns_data():
     today = date.today()
     failures, lines = [], []
     for ind in indicators:
-        if ind.status == "pendente":
+        if ind.derivada:
+            continue
+        if ind.status in ("pendente", "historico"):
             lines.append(f"PENDENTE {ind.id:28} {ind.fonte}:{ind.codigo}")
             continue
         ref = f"{ind.id:28} {ind.fonte}:{ind.codigo}"

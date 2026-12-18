@@ -34,7 +34,19 @@ jobs:
         continue-on-error: true
         run: dme update --all --strict
 
+      - name: Exporta o run_log da rodada
+        if: always()
+        run: dme log --last --out data/run_log.csv
+
       - run: pytest -m "not live"
+
+      - name: Publica o run_log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: run_log
+          path: data/run_log.csv
+          if-no-files-found: ignore
 
       - name: Publica o relatório de qualidade
         if: always()

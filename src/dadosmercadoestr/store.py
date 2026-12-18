@@ -31,6 +31,27 @@ class Store:
                    source VARCHAR NOT NULL,
                    PRIMARY KEY (indicator_id, date, vintage_ts))"""
         )
+        self.con.execute(
+            """CREATE TABLE IF NOT EXISTS run_log (
+                   run_ts TIMESTAMP NOT NULL,
+                   indicator_id VARCHAR NOT NULL,
+                   status VARCHAR NOT NULL,
+                   n_novas INTEGER NOT NULL,
+                   erro VARCHAR,
+                   duracao_s DOUBLE NOT NULL)"""
+        )
+
+    def log_run(self, run_ts, indicator_id, status, n_novas, erro, duracao_s) -> None:
+        self.con.execute(
+            "INSERT INTO run_log VALUES (?, ?, ?, ?, ?, ?)",
+            [run_ts, indicator_id, status, n_novas, erro, round(duracao_s, 3)],
+        )
+
+    def run_log(self, last: bool = False) -> pd.DataFrame:
+        where = "WHERE run_ts = (SELECT max(run_ts) FROM run_log)" if last else ""
+        return self.con.execute(
+            f"SELECT * FROM run_log {where} ORDER BY run_ts, rowid"
+        ).df()
 
     def close(self) -> None:
         self.con.close()

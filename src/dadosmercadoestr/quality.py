@@ -10,7 +10,29 @@ import pandas as pd
 STALE_DAYS = {"D": 10, "W": 21, "M": 120, "Q": 260, "A": 800}
 GAP_DAYS = {"D": 10, "W": 14, "M": 45, "Q": 135, "A": 550}
 Z_LIMIT = 5.0
+Z_WINDOW = 60  # variações anteriores usadas como referência
+Z_MIN_PERIODS = 24
 COLUMNS = ["indicator_id", "status", "check", "date", "value", "detail"]
+
+
+def outlier_scores(unit: str, values: pd.Series) -> pd.Series:
+    """z-score de cada variação contra as `Z_WINDOW` variações anteriores.
+
+    Taxas (%, pp, pontos-base) usam diff; níveis usam pct_change, salvo séries
+    com zero ou negativos (saldos), em que a variação relativa não faz sentido.
+    Variações nulas são ignoradas, para séries em degrau (meta Selic).
+    """
+    is_rate = unit.startswith("%") or unit in ("pp", "p.p.", "pontos-base")
+    if is_rate or (values <= 0).any():
+        change = values.diff()
+    else:
+        change = values.pct_change()
+    base = change[change.notna() & (change != 0)]
+    window = base.rolling(Z_WINDOW, min_periods=Z_MIN_PERIODS)
+    # shift: a própria variação não entra na média/desvio que a julga
+    mean, std = window.mean().shift(1), window.std().shift(1)
+    std = std.where(std > 1e-9 * mean.abs() + 1e-12)  # desvio nulo (ruído de float)
+    return ((base - mean) / std).dropna()
 
 
 def check_series(indicator, df: pd.DataFrame, today: date | None = None) -> list[dict]:
@@ -35,7 +57,7 @@ def check_series(indicator, df: pd.DataFrame, today: date | None = None) -> list
     last = dates.iloc[-1].date()
     age = (today - last).days
     limit = STALE_DAYS[indicator.frequencia]
-    if age > limit:
+    if age > limit and indicator.status != "historico":
         out.append(row("stale", last, s["value"].iloc[-1], f"{age} dias (limite {limit})"))
 
     delta = dates.diff().dt.days
@@ -43,13 +65,9 @@ def check_series(indicator, df: pd.DataFrame, today: date | None = None) -> list
         detail = f"{int(delta[i])} dias desde {dates[i - 1].date()}"
         out.append(row("gap", dates[i].date(), s["value"][i], detail))
 
-    # z-score das variações; séries em degrau (meta Selic) usam só mudanças
-    diff = s["value"].diff()
-    base = diff[diff.notna() & (diff != 0)]
-    if len(base) >= 24 and base.std() > 0:
-        z = (diff - base.mean()) / base.std()
-        for i in z[(z.abs() > Z_LIMIT) & (diff != 0)].index:
-            out.append(row("outlier", dates[i].date(), s["value"][i], f"z={z[i]:.3f}"))
+    z = outlier_scores(indicator.unidade, s["value"])
+    for i, score in z[z.abs() > Z_LIMIT].items():
+        out.append(row("outlier", dates[i].date(), s["value"][i], f"z={score:.3f}"))
     return out
 
 

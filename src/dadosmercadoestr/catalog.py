@@ -5,12 +5,12 @@ from pathlib import Path
 
 import yaml
 
-from . import config
+from . import config, derived
 
 BLOCOS = {"BRA", "EXT"}
-FONTES = {"sgs", "sidra", "focus", "ipeadata", "fred", "yfinance", "comexstat"}
+FONTES = {"sgs", "sidra", "focus", "ipeadata", "fred", "yfinance", "comexstat", "derivada"}
 FREQUENCIAS = {"D", "W", "M", "Q", "A"}
-STATUS = {"ok", "proxy", "pendente"}
+STATUS = {"ok", "proxy", "pendente", "historico"}
 
 
 @dataclass(frozen=True)
@@ -26,6 +26,7 @@ class Indicator:
     icaap: bool
     status: str
     nota: str = ""
+    derivada: str = ""
 
 
 def _expand(raw: dict) -> list[dict]:
@@ -56,7 +57,10 @@ def validate(entries: list[dict]) -> list[str]:
     seen: set[str] = set()
     for i, e in enumerate(entries):
         ref = e.get("id") or f"#{i}"
-        missing = [k for k in known if k != "nota" and k not in e]
+        optional = {"nota", "derivada"}
+        if e.get("fonte") == "derivada":
+            optional.add("codigo")
+        missing = [k for k in known if k not in optional and k not in e]
         if missing:
             errors.append(f"{ref}: campos ausentes {missing}")
             continue
@@ -76,10 +80,37 @@ def validate(entries: list[dict]) -> list[str]:
                 errors.append(f"{ref}: {key}={e[key]!r} inválido {sorted(allowed)}")
         if not isinstance(e["icaap"], bool):
             errors.append(f"{ref}: icaap deve ser booleano")
-        if not str(e["codigo"] or "") and e["status"] != "pendente":
+        if e["fonte"] == "derivada":
+            if e.get("codigo") or not e.get("derivada"):
+                errors.append(f"{ref}: derivada exige `derivada` e não aceita codigo")
+        elif e.get("derivada"):
+            errors.append(f"{ref}: `derivada` exige fonte derivada")
+        elif not str(e["codigo"] or "") and e["status"] != "pendente":
             errors.append(f"{ref}: codigo vazio com status {e['status']}")
         if e["status"] != "ok" and not e.get("nota"):
             errors.append(f"{ref}: status {e['status']} exige nota")
+    return errors + _validate_derived(entries)
+
+
+def _validate_derived(entries: list[dict]) -> list[str]:
+    errors: list[str] = []
+    ids = {e.get("id") for e in entries}
+    deps: dict[str, set[str]] = {}
+    for e in entries:
+        if not e.get("derivada"):
+            continue
+        try:
+            deps[e.get("id")] = derived.refs(str(e["derivada"]))
+        except ValueError as exc:
+            errors.append(f"{e.get('id')}: {exc}")
+    for key, names in deps.items():
+        for name in sorted(names - ids):
+            errors.append(f"{key}: referência desconhecida {name!r}")
+
+    def cycles(key, path):
+        return key in path or any(cycles(d, path | {key}) for d in deps.get(key, ()))
+
+    errors += [f"{key}: dependência circular" for key in deps if cycles(key, set())]
     return errors
 
 
@@ -88,4 +119,4 @@ def load(path: Path | None = None) -> list[Indicator]:
     errors = validate(entries)
     if errors:
         raise ValueError("catálogo inválido:\n" + "\n".join(errors))
-    return [Indicator(**{**e, "codigo": str(e["codigo"] or "")}) for e in entries]
+    return [Indicator(**{**e, "codigo": str(e.get("codigo") or "")}) for e in entries]

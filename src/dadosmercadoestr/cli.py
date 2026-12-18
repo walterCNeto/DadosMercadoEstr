@@ -1,6 +1,7 @@
 """CLI `dme`."""
 
 from datetime import datetime
+from pathlib import Path
 from typing import Optional
 
 import typer
@@ -44,7 +45,11 @@ def update(
     items = _select(all_, id_, fonte)
     with Store(config.db_path()) as store:
         result = runner.update(
-            items, store, config.export_dir(), start.date() if start else None
+            items,
+            store,
+            config.export_dir(),
+            start.date() if start else None,
+            catalog=catalog.load(),
         )
         quality.report(catalog.load(), store, config.data_dir() / "quality_report.csv")
     typer.echo(
@@ -54,6 +59,27 @@ def update(
         typer.echo(f"  {key}: {msg}")
     if result.failed and (strict or not result.ok):
         raise typer.Exit(1)
+
+
+@app.command("log")
+def show_log(
+    last: bool = typer.Option(False, "--last", help="só a última rodada"),
+    out: Optional[Path] = typer.Option(None, help="grava em CSV em vez de imprimir"),
+) -> None:
+    """Mostra o run_log das atualizações."""
+    with Store(config.db_path()) as store:
+        df = store.run_log(last)
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        df.to_csv(out, index=False, encoding="utf-8")
+        typer.echo(f"{len(df)} linhas em {out}")
+        return
+    if df.empty:
+        typer.echo("run_log vazio")
+        return
+    typer.echo(df.fillna({"erro": ""}).to_string(index=False))
+    resumo = df["status"].value_counts().to_dict()
+    typer.echo(f"{resumo} linhas_novas={df['n_novas'].sum()}")
 
 
 @app.command("validate-catalog")

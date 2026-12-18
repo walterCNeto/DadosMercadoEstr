@@ -1,7 +1,10 @@
 # Catálogo de indicadores. Campos: id, nome, bloco (BRA/EXT), fonte, codigo,
-# frequencia (D/W/M/Q/A), unidade, transformacao, icaap, status (ok|proxy|pendente), nota.
+# frequencia (D/W/M/Q/A), unidade, transformacao, icaap, status (ok|proxy|pendente|historico),
+# nota. `historico` = série encerrada na fonte: carrega tudo e não é cobrada como desatualizada.
 # Os valores são armazenados como vêm da fonte; `transformacao` indica o
 # tratamento sugerido na análise (nivel, var_aa, acum_12m, soma_12m).
+# Derivadas (`fonte: derivada`, sem `codigo`): `derivada` é uma expressão sobre ids do
+# catálogo (+ - * /, números e media_mensal(id), que só considera meses encerrados).
 # `horizontes: [0, 1]` gera um indicador por ano à frente (id_a0, id_a1).
 - id: pib_real_aa
   nome: PIB real, trimestre vs mesmo trimestre do ano anterior
@@ -107,6 +110,28 @@
   icaap: true
   status: ok
   nota: 'Critério NFSP: valor positivo = déficit; negativo = superávit.'
+- id: primario_rs_sup
+  nome: Resultado primário, fluxo mensal (sinal de superávit)
+  bloco: BRA
+  fonte: derivada
+  derivada: -1 * primario_rs
+  frequencia: M
+  unidade: R$ milhões
+  transformacao: soma_12m
+  icaap: true
+  status: ok
+  nota: positivo = superávit
+- id: primario_pib_sup
+  nome: Resultado primário 12 meses (sinal de superávit)
+  bloco: BRA
+  fonte: derivada
+  derivada: -1 * primario_pib
+  frequencia: M
+  unidade: '% PIB'
+  transformacao: nivel
+  icaap: true
+  status: ok
+  nota: positivo = superávit
 - id: dbgg_pib
   nome: Dívida bruta do governo geral
   bloco: BRA
@@ -137,6 +162,17 @@
   transformacao: nivel
   icaap: true
   status: ok
+- id: ptax_media_mensal
+  nome: PTAX venda, média mensal
+  bloco: BRA
+  fonte: derivada
+  derivada: media_mensal(ptax)
+  frequencia: M
+  unidade: R$/US$
+  transformacao: nivel
+  icaap: true
+  status: ok
+  nota: Só meses encerrados.
 - id: ipca
   nome: IPCA
   bloco: BRA
@@ -286,21 +322,21 @@
   unidade: pontos-base
   transformacao: nivel
   icaap: true
-  status: pendente
-  nota: 'Série INATIVA no Ipeadata: último valor em 2024-07-30. Há só histórico; sem substituto gratuito
+  status: historico
+  nota: 'Série congelada: INATIVA no Ipeadata, último valor em 2024-07-30. Sem substituto gratuito
     para o Brasil.'
 - id: cds_5a
-  nome: 'CDS Brasil 5 anos (proxy: spread de emergentes)'
+  nome: 'CDS Brasil 5 anos (proxy: spread de corporativos da América Latina)'
   bloco: BRA
   fonte: fred
-  codigo: BAMLEMCBPIOAS
+  codigo: BAMLEMRLCRPILAOAS
   frequencia: D
   unidade: '%'
   transformacao: nivel
   icaap: true
   status: proxy
-  nota: 'Sem CDS gratuito e EMBI+ descontinuado. Proxy FRACA: OAS ICE BofA de corporativos emergentes,
-    não é risco soberano do Brasil. FRED limita o histórico das séries ICE.'
+  nota: 'Sem CDS gratuito e EMBI+ descontinuado. Proxy FRACA: OAS ICE BofA de corporativos da América
+    Latina, não é risco soberano do Brasil. FRED limita o histórico das séries ICE.'
 - id: crb
   nome: 'Commodities (proxy: IC-Br)'
   bloco: BRA
@@ -466,3 +502,14 @@
   icaap: true
   status: ok
   nota: 'Divulgação semanal pelo FRED: defasagem de cerca de uma semana.'
+- id: icbr_usd
+  nome: 'IC-Br em dólares (proxy de commodities)'
+  bloco: BRA
+  fonte: derivada
+  derivada: crb / ptax_media_mensal
+  frequencia: M
+  unidade: índice
+  transformacao: var_aa
+  icaap: true
+  status: proxy
+  nota: IC-Br (id crb) dividido pela PTAX média do mês; aproxima commodities sem o câmbio.
