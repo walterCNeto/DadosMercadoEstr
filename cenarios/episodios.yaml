@@ -1,0 +1,17 @@
+# Episódios de estresse: janelas de 36 meses (inicio e fim inclusivos, AAAA-MM).
+- id: confianca_2001
+  nome: Crise de confiança e eleição de 2002
+  inicio: '2001-06'
+  fim: '2004-05'
+- id: gfc_2008
+  nome: Crise financeira global
+  inicio: '2008-07'
+  fim: '2011-06'
+- id: recessao_2014
+  nome: Recessão brasileira
+  inicio: '2014-10'
+  fim: '2017-09'
+- id: covid_2020
+  nome: Pandemia de covid-19
+  inicio: '2020-01'
+  fim: '2022-12'
