@@ -70,3 +70,16 @@ def test_quality_flags(tmp_path):
     rows = quality.check_series(indicator(), df, today=date(2032, 6, 1))
     assert {r["check"] for r in rows} == {"stale", "gap", "outlier"}
     assert any(r["value"] == 500.123 for r in rows)
+
+
+def test_export_only_rewrites_when_rows_change(tmp_path):
+    with Store(":memory:") as s:
+        s.upsert("x", frame(("2026-01-01", 1.0)), "sgs", datetime(2026, 2, 1))
+        path = s.export("x", tmp_path, vintages=True)
+        stamp = path.stat().st_mtime_ns
+        s.export("x", tmp_path, vintages=True)
+        assert path.stat().st_mtime_ns == stamp
+        s.upsert("x", frame(("2026-01-01", 2.0)), "sgs", datetime(2026, 3, 1))
+        s.export("x", tmp_path, vintages=True)
+        with Store(":memory:") as other:
+            assert other.restore("x", tmp_path) == 2

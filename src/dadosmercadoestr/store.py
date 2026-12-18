@@ -102,10 +102,25 @@ class Store:
         # COPY não aceita parâmetros: escapa as aspas
         safe_id = indicator_id.replace("'", "''")
         query = query.replace("$id", f"'{safe_id}'")
+        # mesmo conteúdo → não reescreve: os bytes do parquet variam entre
+        # máquinas e gerariam commits sem mudança de dados
+        if fmt == "parquet" and path.exists() and self._same_rows(query, path):
+            return path
         opts = "FORMAT PARQUET" if fmt == "parquet" else "FORMAT CSV, HEADER"
         target = path.as_posix().replace("'", "''")
         self.con.execute(f"COPY ({query}) TO '{target}' ({opts})")
         return path
+
+    def _same_rows(self, query: str, path: Path) -> bool:
+        old = "SELECT * FROM read_parquet('{}')".format(
+            path.as_posix().replace("'", "''")
+        )
+        try:
+            return not self.con.execute(
+                f"(({query}) EXCEPT ALL ({old})) UNION ALL (({old}) EXCEPT ALL ({query}))"
+            ).fetchall()
+        except duckdb.Error:  # colunas diferentes ou arquivo corrompido
+            return False
 
     def restore(self, indicator_id: str, export_dir: Path) -> int:
         """Recarrega o histórico (com vintages) do parquet se o banco não o tem.

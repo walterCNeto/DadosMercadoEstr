@@ -36,6 +36,9 @@ pytest -m live -s                # baixa 12 meses de cada série
 - `data/export/*.parquet` é a única parte versionada de `data/`. Se o banco não tem uma série, o
   `update` a reconstrói do parquet, preservando as vintages (é assim que o CI funciona).
   O commit do CI supõe parquets gerados com `--vintages`.
+- O CI é o dono de `data/export`: não commite exports locais. Um banco local já populado não
+  importa as vintages novas do CI; para trazê-las, `git pull`, apague `data/dme.duckdb` e rode
+  `dme update --all`.
 - `data/quality_report.csv`: `stale` (idade acima do normal para a frequência), `gap`,
   `outlier` (|z| > 5 nas variações) e `sem_dados`.
 - Os valores são gravados como vêm da fonte; `transformacao` no catálogo é só a indicação do
