@@ -55,6 +55,8 @@ pytest -m live -s                # baixa 12 meses de cada série
 
 Códigos, unidades e notas em [`catalog/indicators.yaml`](catalog/indicators.yaml).
 
+Exibição no app (`app/formatos.py`, única fonte de formatação pt-BR): cada indicador declara `formato` (`moeda_brl|moeda_usd|pct|cambio_brl|cambio_4c|pontos|indice|bp`) e `escala_origem` (`1|1e3|1e6|1e9`, multiplicador até a unidade cheia); `bp_de_pct: true` exibe em p.b. uma série que vem em %. `dme validate-catalog` exige `formato` e `escala_origem`. Só afetam a tela: downloads e `data/export` seguem com o valor bruto.
+
 | Fonte | Indicadores |
 |---|---|
 | BCB SGS | `desemprego`, `confianca_consumidor`, `primario_rs`, `primario_pib`, `dbgg_pib`, `ptax`, `ipca`, `ipca_livres`, `igpm`, `selic_meta`, `selic_diaria`, `endividamento_pf_renda`, `credito_total`, `credito_total_pib`, `credito_pj_pib`, `credito_pf_pib`, `inad_pf_livres`, `inad_pj_livres`, `inad_total_livres`, `crb` (proxy), `pib_nominal_12m` |

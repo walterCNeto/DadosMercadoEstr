@@ -3,6 +3,7 @@
 import sys
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -10,6 +11,7 @@ from plotly.subplots import make_subplots
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import comum  # noqa: E402
+import formatos  # noqa: E402
 
 from dadosmercadoestr.cenarios import base, estresse, nucleo, saida  # noqa: E402
 
@@ -45,13 +47,52 @@ def calcular(raiz: str, episodio: str, severidade: float, trava: bool) -> dict:
     }
 
 
-def tabela_formatada(tabela: pd.DataFrame) -> pd.DataFrame:
-    out = pd.DataFrame({"Indicador": tabela["nome"], "Unidade": tabela["unidade"]})
+def tabela_formatada(tabela: pd.DataFrame, cat: dict) -> pd.DataFrame:
+    """Indicador | Unidade | por ano: base, estresse e Δ (estresse − base: p.p./p.b. nas taxas,
+    % nos níveis). Cada linha no formato do indicador no catálogo."""
+    linhas = {c: [] for c in ("Indicador", "Unidade")}
     for a in ANOS:
-        out[f"{a} base"] = tabela[f"{a}_base"].map(comum.num)
-        out[f"{a} estresse"] = tabela[f"{a}_estresse"].map(comum.num)
-    out["Sinalização"] = tabela["sinalizacao"]
+        for c in (f"{a} base", f"{a} estresse", f"Δ {a}"):
+            linhas[c] = []
+    for _, l in tabela.iterrows():
+        ind = cat.get(l["indicador"])
+        linhas["Indicador"].append(l["nome"])
+        linhas["Unidade"].append(l["unidade"])
+        for a in ANOS:
+            b, e = l[f"{a}_base"], l[f"{a}_estresse"]
+            if ind is None:  # fora do catálogo: sem formato definido
+                texto_b, texto_e, texto_d = comum.num(b), comum.num(e), comum.num(e - b, 3, True)
+            else:
+                texto_b, texto_e = comum.fmt_ind(ind, b), comum.fmt_ind(ind, e)
+                texto_d = formatos.variacao(e, b, ind.formato, ind.escala_origem, ind.bp_de_pct,
+                                            diferenca=not (b > 0 and e > 0))[0]
+            linhas[f"{a} base"].append(texto_b)
+            linhas[f"{a} estresse"].append(texto_e)
+            linhas[f"Δ {a}"].append(texto_d)
+    out = pd.DataFrame(linhas)
+    out["Sinalização"] = tabela["sinalizacao"].to_numpy()
     return out
+
+
+def estilo_tabela(mostra: pd.DataFrame, tabela: pd.DataFrame):
+    """Números à direita, estresse em destaque e Δ colorido pelo sentido adverso do indicador."""
+    cols_num = [c for c in mostra if c[:1].isdigit() or c.startswith("Δ")]
+    cols_est = [c for c in mostra if c.endswith("estresse")]
+    cols_d = [c for c in mostra if c.startswith("Δ")]
+    adverso = tabela["adverso"].tolist()
+
+    def cor_delta(col: pd.Series):
+        a = int(col.name[2:])
+        out = []
+        for i, v in enumerate(col):
+            d = tabela[f"{a}_estresse"].iloc[i] - tabela[f"{a}_base"].iloc[i]
+            cor = formatos.COR_HEX[formatos.seta_cor(d, adverso[i])[1]]
+            out.append(f"color: {cor}; font-weight: 600")
+        return out
+
+    return (mostra.style.set_properties(subset=cols_num, **{"text-align": "right"})
+            .set_properties(subset=cols_est, **{"color": comum.DESTAQUE, "font-weight": "600"})
+            .apply(cor_delta, subset=cols_d))
 
 
 def figura(tabela: pd.DataFrame, historico: pd.DataFrame, rotulos: dict) -> go.Figure:
@@ -59,18 +100,23 @@ def figura(tabela: pd.DataFrame, historico: pd.DataFrame, rotulos: dict) -> go.F
     fig = make_subplots(rows=4, cols=2, subplot_titles=[rotulos[k] for k in chaves],
                         vertical_spacing=0.09, horizontal_spacing=0.08)
     linhas = tabela.set_index("indicador")
+    cat = comum.por_id(comum.raiz())
     for n, k in enumerate(chaves):
         r, c = n // 2 + 1, n % 2 + 1
         h = historico.loc[k].dropna()
+        ind = cat[k]
         ligacao = [h.index[-1], *ANOS]
-        fig.add_scatter(x=h.index, y=h.to_numpy(), row=r, col=c, name="histórico",
+        fator, eixo = comum.eixo_ind(ind, np.r_[h.to_numpy(float), linhas.loc[k, COL_VALOR].to_numpy(float)])
+        fig.add_scatter(x=h.index, y=h.to_numpy(float) * fator, row=r, col=c, name="histórico",
                         line=dict(color=comum.CINZA, width=2), legendgroup="h", showlegend=n == 0,
-                        hovertemplate="%{y:,.3f}")
+                        customdata=comum.textos_hover(ind, h.to_numpy(float)), hovertemplate="%{customdata}")
         for cen, cor, traco in (("base", comum.CINZA_ESCURO, "solid"), ("estresse", comum.DESTAQUE, "dash")):
             y = [h.iloc[-1], *(linhas.at[k, f"{a}_{cen}"] for a in ANOS)]
-            fig.add_scatter(x=ligacao, y=y, row=r, col=c, name=cen, legendgroup=cen, showlegend=n == 0,
-                            line=dict(color=cor, dash=traco, width=2), mode="lines+markers",
-                            marker=dict(size=5), hovertemplate="%{y:,.3f}")
+            fig.add_scatter(x=ligacao, y=np.asarray(y, float) * fator, row=r, col=c, name=cen, legendgroup=cen,
+                            showlegend=n == 0, line=dict(color=cor, dash=traco, width=2),
+                            mode="lines+markers", marker=dict(size=5),
+                            customdata=comum.textos_hover(ind, y), hovertemplate="%{customdata}")
+        fig.update_yaxes(row=r, col=c, **eixo)
     comum.layout_plotly(fig, 900)
     fig.update_layout(hovermode="x")
     fig.update_xaxes(dtick=1)
@@ -99,7 +145,8 @@ def mostra_ultimo_export(motivo: str) -> None:
     ultimo = comum.ler_arquivo(raiz, "cenarios/cenarios_latest.parquet")
     if ultimo is not None:
         st.caption("Última tabela exportada pelo CI (episódio e severidade do config.yaml):")
-        st.dataframe(tabela_formatada(ultimo), hide_index=True, use_container_width=True)
+        mostra = tabela_formatada(ultimo, comum.por_id(raiz))
+        st.dataframe(estilo_tabela(mostra, ultimo), hide_index=True, use_container_width=True)
     st.stop()
 
 
@@ -115,12 +162,10 @@ aba_tab, aba_sens, aba_prem = st.tabs(["Base × estresse", "Sensibilidade", "Pre
 
 with aba_tab:
     tabela = r["tabela"]
-    st.caption(f"Focus de {comum.data_pt(r['data_focus'])} · severidade {comum.num(severidade, 1)} · "
+    st.caption(f"Focus de {formatos.fmt_data(r['data_focus'])} · severidade {comum.num(severidade, 1)} · "
                f"trava {'ligada' if trava else 'desligada'}")
-    mostra = tabela_formatada(tabela)
-    cols_est = [c for c in mostra if c.endswith("estresse")]
-    st.dataframe(mostra.style.set_properties(subset=cols_est, **{"color": comum.DESTAQUE, "font-weight": "600"}),
-                 hide_index=True, use_container_width=True, height=620)
+    mostra = tabela_formatada(tabela, comum.por_id(raiz))
+    st.dataframe(estilo_tabela(mostra, tabela), hide_index=True, use_container_width=True, height=620)
     sem = int(tabela[[f"{a}_estresse" for a in ANOS]].isna().any(axis=1).sum())
     if sem:
         st.caption(f"{sem} indicadores sem estresse (—): sem satélite nem driver; veja a coluna Sinalização.")
@@ -136,21 +181,28 @@ with aba_sens:
     st.write(f"PIB acumulado em 3 anos e variáveis-chave em 2029, base e os {len(lista)} episódios "
              f"(severidade {comum.num(severidade, 1)}, trava {'ligada' if trava else 'desligada'}).")
     sens = r["sensibilidade"]
+    cat = comum.por_id(raiz)
     rot = {"episodio": "Episódio", "nome": "Nome", "janela": "Janela", "escolhido": "Escolhido",
-           "pib_acum_3a": "PIB acum. 3 anos (%)", "ipca_2029": "IPCA 2029 (%)",
-           "selic_2029": "Selic 2029 (%)", "cambio_2029": "Câmbio 2029 (R$/US$)",
-           "inad_pf_2029": "Inad. PF 2029 (%)", "inad_pj_2029": "Inad. PJ 2029 (%)",
-           "desemprego_2029": "Desemprego 2029 (%)"}
-    fmt = sens.rename(columns=rot)
-    for c in fmt.columns[4:]:
-        fmt[c] = fmt[c].map(comum.num)
-    st.dataframe(fmt, hide_index=True, use_container_width=True)
+           "pib_acum_3a": "PIB acum. 3 anos", "ipca_2029": "IPCA 2029", "selic_2029": "Selic 2029",
+           "cambio_2029": "Câmbio 2029", "inad_pf_2029": "Inad. PF 2029", "inad_pj_2029": "Inad. PJ 2029",
+           "desemprego_2029": "Desemprego 2029"}
+    ind_col = {"pib_acum_3a": "pib_real_aa", "ipca_2029": "ipca", "selic_2029": "selic_meta",
+               "cambio_2029": "ptax", "inad_pf_2029": "inad_pf_livres", "inad_pj_2029": "inad_pj_livres",
+               "desemprego_2029": "desemprego"}
+    fmt = sens.copy()
+    for col, k in ind_col.items():
+        fmt[col] = fmt[col].map(lambda v, k=k: comum.fmt_ind(cat[k], v))
+    fmt = fmt.rename(columns=rot)
+    st.dataframe(fmt.style.set_properties(subset=list(fmt.columns[4:]), **{"text-align": "right"}),
+                 hide_index=True, use_container_width=True)
+    pib = cat["pib_real_aa"]
     barras = go.Figure(go.Bar(
         x=sens["nome"], y=sens["pib_acum_3a"],
         marker_color=[comum.DESTAQUE if e == episodio else comum.CINZA_CLARO for e in sens["episodio"]],
-        hovertemplate="%{y:,.3f}%"))
-    barras.update_layout(title=dict(text="PIB acumulado em 3 anos (%)", font=dict(size=14)))
+        customdata=comum.textos_hover(pib, sens["pib_acum_3a"]), hovertemplate="%{customdata}"))
+    barras.update_layout(title=dict(text="PIB acumulado em 3 anos", font=dict(size=14)))
     comum.layout_plotly(barras, 340)
+    barras.update_yaxes(**comum.eixo_ind(pib)[1])
     barras.update_layout(hovermode="closest")
     st.plotly_chart(barras, use_container_width=True)
 

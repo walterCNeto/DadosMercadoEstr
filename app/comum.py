@@ -14,10 +14,13 @@ import pandas as pd
 import streamlit as st
 
 # o pacote não precisa estar instalado (Streamlit Cloud só instala o requirements.txt)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+import formatos  # noqa: E402
 from dadosmercadoestr import catalog, config, quality  # noqa: E402
 
+num = formatos.num  # números sem catálogo (R², durações)
 TTL = 3600
 CINZA_ESCURO, CINZA, CINZA_CLARO, DESTAQUE = "#2B2B2B", "#8A8A8A", "#C9C9C9", "#0F5C8C"
 # séries sobrepostas: o destaque e tons de cinza, distinguidos também pelo traço
@@ -32,23 +35,41 @@ TOLERANCIA = {"D": 10, "W": 14, "M": 20, "Q": 50, "A": 200}
 
 
 # ---------------------------------------------------------------- formatação pt-BR
-def num(x, casas: int = 3, sinal: bool = False) -> str:
-    """1.234,567 (ponto de milhar, vírgula decimal); NaN vira “—”."""
-    if x is None or pd.isna(x):
-        return "—"
-    s = f"{x:{'+' if sinal else ''},.{casas}f}"
-    return s.replace(",", "§").replace(".", ",").replace("§", ".")
+# toda a formatação mora em formatos.py; aqui só os atalhos que recebem um Indicator do catálogo
+def fmt_ind(ind, x, sinal: bool = False) -> str:
+    return formatos.fmt_valor(x, ind.formato, ind.escala_origem, ind.bp_de_pct, sinal)
 
 
-def data_pt(d, freq: str = "D") -> str:
-    d = pd.Timestamp(d)
-    if freq == "M":
-        return f"{d:%m/%Y}"
-    if freq == "Q":
-        return f"{(d.month - 1) // 3 + 1}º tri/{d.year}"
-    if freq == "A":
-        return f"{d.year}"
-    return f"{d:%d/%m/%Y}"
+def fmt_dif_ind(ind, d) -> str:
+    return formatos.fmt_diferenca(d, ind.formato, ind.escala_origem, ind.bp_de_pct)
+
+
+def fmt_data(d, ind_ou_freq="D") -> str:
+    return formatos.fmt_data(d, getattr(ind_ou_freq, "frequencia", ind_ou_freq))
+
+
+def textos_hover(ind, valores) -> list[str]:
+    """Um texto por ponto (valor formatado) para `customdata`; o hovertemplate usa `%{customdata}`."""
+    return [fmt_ind(ind, v) for v in valores]
+
+
+def eixo_ind(ind, valores=()):
+    """(fator, kwargs de update_yaxes) do formato do indicador; plote `y * fator`."""
+    return formatos.eixo(ind.formato, ind.escala_origem, ind.bp_de_pct, valores)
+
+
+def traco(fig, ind, s: pd.Series, fator: float = 1.0, **kw):
+    """Linha de `s` no formato do indicador: eixo em `y * fator` e tooltip com o valor formatado."""
+    return fig.add_scatter(x=s.index, y=s.to_numpy(float) * fator, customdata=textos_hover(ind, s.to_numpy(float)),
+                           hovertemplate="%{customdata}", **kw)
+
+
+def rotulo_unidade(ind) -> str:
+    """Complemento do valor formatado: o que a unidade do catálogo diz além do formato."""
+    u = ind.unidade
+    if ind.formato == "pct":
+        return u[1:].strip() if u.startswith("%") else u
+    return u if ind.formato == "indice" and u != "índice" else ""
 
 
 # ---------------------------------------------------------------- caminhos e dados
@@ -111,10 +132,6 @@ def ler_metadados(raiz_: str) -> dict | None:
 
 
 # ---------------------------------------------------------------- cartões
-def taxa_like(unidade: str) -> bool:
-    return unidade.startswith("%") or unidade in ("pp", "p.p.", "pontos-base")
-
-
 def referencia(s: pd.Series, alvo: pd.Timestamp, tolerancia: int):
     """Última observação em ou antes de `alvo`, se dentro da `tolerancia` (dias); senão None."""
     antes = s[s.index <= alvo]
@@ -123,27 +140,20 @@ def referencia(s: pd.Series, alvo: pd.Timestamp, tolerancia: int):
     return float(antes.iloc[-1])
 
 
-def variacao(s: pd.Series, freq: str, unidade: str, meses: int):
-    """(texto, número) da variação contra `meses` atrás: diferença (taxas e séries com zero ou
-    negativos) ou % (níveis).
+def variacao(s: pd.Series, ind, meses: int):
+    """(texto, número) da variação contra `meses` atrás, no formato do indicador: p.p./p.b. para
+    taxas, % para níveis (diferença se a série tem zero ou negativos).
 
     Δ mês só existe para séries diárias, semanais e mensais.
     """
+    freq = ind.frequencia
     if meses == 1 and freq not in ("D", "W", "M"):
         return "n/d", None
     ref = referencia(s, s.index[-1] - pd.DateOffset(months=meses), TOLERANCIA[freq])
     if ref is None:
         return "n/d", None
-    ultimo = float(s.iloc[-1])
-    if taxa_like(unidade):
-        d = ultimo - ref
-        suf = " p.b." if unidade == "pontos-base" else " p.p."
-        return num(d, 3, True) + suf, d
-    if (s <= 0).any():  # saldos e séries que cruzam zero: variação relativa não faz sentido
-        d = ultimo - ref
-        return f"{num(d, 3, True)} {unidade}", d
-    d = (ultimo / ref - 1) * 100
-    return num(d, 3, True) + "%", d
+    return formatos.variacao(float(s.iloc[-1]), ref, ind.formato, ind.escala_origem, ind.bp_de_pct,
+                             diferenca=bool((s <= 0).any()))
 
 
 def frescor(freq: str, ultima, status: str, hoje: date | None = None):
@@ -178,20 +188,29 @@ def sparkline(s: pd.Series, largura: int = 132, altura: int = 30) -> str:
             f'vector-effect="non-scaling-stroke"/></svg>')
 
 
+def delta_html(rotulo: str, texto: str, d, adverso: str) -> str:
+    seta, cor = formatos.seta_cor(d, adverso)
+    marca = f"{seta} " if seta else ""
+    return (f'<span>{rotulo} <b style="color:{formatos.COR_HEX[cor]}">{marca}{html.escape(texto)}</b></span>')
+
+
 def cartao(ind, s: pd.Series, hoje: date | None = None) -> str:
     """HTML de um cartão do painel (em uma linha, para o markdown não o ler como código)."""
     cor, dias, limite = frescor(ind.frequencia, s.index[-1], ind.status, hoje)
-    d1, _ = variacao(s, ind.frequencia, ind.unidade, 1)
-    d12, _ = variacao(s, ind.frequencia, ind.unidade, 12)
+    t1, d1 = variacao(s, ind, 1)
+    t12, d12 = variacao(s, ind, 12)
     dica = html.escape(f"{STATUS_TXT[cor]}: {dias} dias desde a última data (limite {limite})")
     aviso = " · proxy" if ind.status == "proxy" else " · série encerrada" if ind.status == "historico" else ""
+    un = rotulo_unidade(ind)
+    pequeno = f" <small>{html.escape(un)}</small>" if un else ""
     return (
         f'<div class="cartao"><div class="topo"><span class="nome" title="{html.escape(ind.nome)}">'
         f'{html.escape(ind.nome)}</span><span class="dot" title="{dica}" '
         f'style="background:{STATUS_COR[cor]}"></span></div>'
-        f'<div class="valor">{num(s.iloc[-1])} <small>{html.escape(ind.unidade)}</small></div>'
-        f'<div class="data">{data_pt(s.index[-1], ind.frequencia)} · {FREQ_TXT[ind.frequencia]}{aviso}</div>'
-        f'<div class="deltas"><span>Δ mês <b>{d1}</b></span><span>Δ 12m <b>{d12}</b></span></div>'
+        f'<div class="valor">{html.escape(fmt_ind(ind, s.iloc[-1]))}{pequeno}</div>'
+        f'<div class="data">{fmt_data(s.index[-1], ind)} · {FREQ_TXT[ind.frequencia]}{aviso}</div>'
+        f'<div class="deltas">{delta_html("Δ mês", t1, d1, ind.adverso)}'
+        f'{delta_html("Δ 12m", t12, d12, ind.adverso)}</div>'
         f'<div class="spark">{sparkline(s)}</div></div>'
     )
 
@@ -224,12 +243,12 @@ def cabecalho(titulo: str, legenda: str = "") -> None:
 
 
 def layout_plotly(fig, altura: int = 420):
-    """Visual sóbrio: fundo branco, grade cinza clara, números pt-BR."""
+    """Visual sóbrio: fundo branco, grade cinza clara, números pt-BR (formato do eixo y: `eixo_ind`)."""
     fig.update_layout(
         height=altura, margin=dict(l=10, r=10, t=30, b=10), plot_bgcolor="white",
         paper_bgcolor="white", font=dict(color=CINZA_ESCURO, size=12), separators=",.",
         legend=dict(orientation="h", y=-0.15), hovermode="x unified",
     )
-    fig.update_xaxes(showgrid=False, linecolor=CINZA_CLARO, hoverformat="%d/%m/%Y")
-    fig.update_yaxes(gridcolor="#EAEAEA", zeroline=False, tickformat=",.3~f")
+    fig.update_xaxes(showgrid=False, linecolor=CINZA_CLARO, hoverformat="%d/%m/%y")
+    fig.update_yaxes(gridcolor="#EAEAEA", zeroline=False)
     return fig

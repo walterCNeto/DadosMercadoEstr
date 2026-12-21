@@ -17,10 +17,11 @@ REPO = Path(__file__).resolve().parents[1]
 APP = REPO / "app"
 sys.path.insert(0, str(APP))
 
-from dadosmercadoestr import exportacao  # noqa: E402
+from dadosmercadoestr import catalog, exportacao  # noqa: E402
 from dadosmercadoestr.cenarios import nucleo  # noqa: E402
 
 import comum  # noqa: E402
+import formatos  # noqa: E402
 
 TIMEOUT = 180
 
@@ -32,10 +33,6 @@ def _pagina(nome: str) -> AppTest:
 def _sem_excecao(at: AppTest) -> AppTest:
     assert not at.exception, [e.value for e in at.exception]
     return at
-
-
-def _br(txt: str) -> float:
-    return float(txt.replace(".", "").replace(",", ".").replace("—", "nan"))
 
 
 @pytest.fixture(scope="module")
@@ -80,21 +77,26 @@ def test_formatacao_pt_br():
     assert comum.num(1234567.8912) == "1.234.567,891"
     assert comum.num(-0.5) == "-0,500" and comum.num(2, 3, True) == "+2,000"
     assert comum.num(float("nan")) == "—" and comum.num(None) == "—"
-    assert comum.data_pt("2026-03-15") == "15/03/2026"
-    assert comum.data_pt("2026-03-01", "M") == "03/2026"
-    assert comum.data_pt("2026-04-01", "Q") == "2º tri/2026"
+    assert comum.fmt_data("2026-03-15") == "15/03/26"
+    assert comum.fmt_data("2026-03-01", "M") == "mar/26"
+    assert comum.fmt_data("2026-04-01", "Q") == "2T26"
+
+
+def _ind(formato, adverso="", freq="M", escala=1.0, bp_de_pct=False):
+    return catalog.Indicator("x", "X", "BRA", "sgs", "1", freq, "u", "nivel", False, "ok", adverso=adverso,
+                             formato=formato, escala_origem=escala, bp_de_pct=bp_de_pct)
 
 
 def test_variacoes_e_frescor():
     idx = pd.date_range("2024-01-01", "2026-06-01", freq="MS")
     s = pd.Series(np.arange(len(idx), dtype=float) + 100, index=idx)
-    assert comum.variacao(s, "M", "índice", 1)[0] == "+0,781%"            # 129/128
-    assert comum.variacao(s, "M", "% a.a.", 12)[0] == "+12,000 p.p."
-    assert comum.variacao(s, "Q", "%", 1) == ("n/d", None)                # Δ mês não existe p/ trimestral
-    cruza = s - 110                                                       # tem negativos: diferença
-    assert comum.variacao(cruza, "M", "R$ milhões", 1)[0] == "+1,000 R$ milhões"
+    assert comum.variacao(s, _ind("indice"), 1)[0] == "+0,8%"              # 129/128
+    assert comum.variacao(s, _ind("pct"), 12)[0] == "+12,00 p.p."
+    assert comum.variacao(s, _ind("pct", freq="Q"), 1) == ("n/d", None)    # Δ mês não existe p/ trimestral
+    cruza = s - 110                                                        # tem negativos: diferença
+    assert comum.variacao(cruza, _ind("moeda_brl", escala=1e6), 1)[0] == "+R$ 1,0 mi"
     curta = s.iloc[-3:]
-    assert comum.variacao(curta, "M", "%", 12) == ("n/d", None)           # sem referência
+    assert comum.variacao(curta, _ind("pct"), 12) == ("n/d", None)         # sem referência
     hoje = date(2026, 7, 1)
     assert comum.frescor("M", pd.Timestamp("2026-06-01"), "ok", hoje)[0] == "verde"      # 30 d
     assert comum.frescor("M", pd.Timestamp("2026-03-15"), "ok", hoje)[0] == "amarelo"    # 108 d
@@ -117,6 +119,7 @@ def test_painel(com_dados):
     assert len(grades) == 2  # BRA e EXT
     html = "".join(grades)
     assert html.count('class="cartao"') >= 30 and "<svg" in html and "Δ 12m" in html
+    assert "p.p." in html and ("▲" in html or "▼" in html) and "tri" in html and "/26" in html
     assert "focus_" not in html and "Focus" not in html
     assert sum(int(m.value) for m in at.metric) == html.count('class="cartao"')
 
@@ -170,10 +173,19 @@ def test_cenarios_igual_ao_nucleo_e_responde_aos_controles(com_dados):
     tabela = at.dataframe[0].value
     dados = {p.stem: pd.read_parquet(p) for p in (com_dados / "data" / "export").glob("*.parquet")}
     esperado = nucleo.gerar(dados).tabela
-    obtido = np.array([[_br(v) for v in tabela[f"{a} {c}"]] for a in (2027, 2028, 2029)
-                       for c in ("base", "estresse")]).T
-    ref = esperado[[f"{a}_{c}" for a in (2027, 2028, 2029) for c in ("base", "estresse")]].to_numpy(float)
-    assert np.allclose(obtido, ref, atol=1e-3, equal_nan=True)
+    assert list(tabela.columns[:2]) == ["Indicador", "Unidade"]
+    assert list(tabela.columns[2:5]) == ["2027 base", "2027 estresse", "Δ 2027"]
+    cat = comum.por_id(str(com_dados))
+    for i, linha in esperado.reset_index(drop=True).iterrows():
+        ind = cat[linha["indicador"]]
+        for a in (2027, 2028, 2029):
+            b_, e_ = linha[f"{a}_base"], linha[f"{a}_estresse"]
+            assert tabela[f"{a} base"][i] == comum.fmt_ind(ind, b_)
+            assert tabela[f"{a} estresse"][i] == comum.fmt_ind(ind, e_)
+            if pd.isna(e_) or pd.isna(b_):
+                assert tabela[f"Δ {a}"][i] == "—"
+    pib = esperado.reset_index(drop=True).query("indicador == 'pib_real_aa'").index[0]
+    assert tabela["Δ 2027"][pib].endswith(" p.p.") and tabela["2027 base"][pib].endswith("%")
     assert len(at.get("plotly_chart")) == 2  # figura base × estresse e barras da sensibilidade
     assert len(at.dataframe) == 3  # tabela, sensibilidade, satélites
     assert len(at.dataframe[1].value) == 5  # base + 4 episódios
@@ -184,6 +196,7 @@ def test_cenarios_igual_ao_nucleo_e_responde_aos_controles(com_dados):
     _sem_excecao(at)
     t2 = at.dataframe[0].value
     assert list(t2["2027 base"]) == list(tabela["2027 base"])
+    assert list(t2["Δ 2029"]) != list(tabela["Δ 2029"])
     assert list(t2["2029 estresse"]) != list(tabela["2029 estresse"])
     sens = at.dataframe[1].value
     assert list(sens["Escolhido"]).count("sim") == 1 and sens.set_index("Episódio").loc["gfc_2008", "Escolhido"] == "sim"
@@ -216,3 +229,16 @@ def test_paginas_sem_dados_nao_quebram(sem_dados, pagina):
 def test_cenarios_sem_dados_avisa(sem_dados):
     at = _sem_excecao(_pagina("pages/cenarios.py").run())
     assert at.error and "Sem dados em data/export" in at.error[0].value
+
+
+def test_cartao_formatado_e_adverso(com_dados):
+    cat = comum.por_id(str(com_dados))
+    idx = pd.date_range("2025-06-01", "2026-06-01", freq="MS")
+    s = pd.Series(np.linspace(10.0, 11.0, len(idx)), index=idx)
+    html = comum.cartao(cat["inad_pf_livres"], s, date(2026, 7, 1))  # inadimplência (alta = adverso) subindo
+    assert "11,00%" in html and "jun/26" in html and "▲ +0,08 p.p." in html and formatos.VERMELHO in html
+    html = comum.cartao(cat["pim"], s, date(2026, 7, 1))             # PIM (baixa = adverso) subindo: favorável
+    assert "▲ +" in html and formatos.VERDE in html and "11,0" in html
+    html = comum.cartao(cat["credito_total"], s * 1e6, date(2026, 7, 1))
+    assert "tri" in html
+

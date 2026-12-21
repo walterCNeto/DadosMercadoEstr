@@ -14,6 +14,17 @@ comum.cabecalho("Qualidade", "Resultado da última atualização e relatório de
 raiz = comum.raiz()
 cat = comum.por_id(raiz)
 nome = lambda k: f"{cat[k].nome} ({k})" if k in cat else k  # noqa: E731
+
+
+def formata(df: pd.DataFrame) -> pd.DataFrame:
+    """Datas e valores no formato de cada série (a coluna `indicator_id` ainda é o id)."""
+    df = df.copy()
+    ids = df["indicator_id"].tolist()
+    df["date"] = [comum.fmt_data(d, cat[k]) if k in cat and pd.notna(d) else ("—" if pd.isna(d) else str(d))
+                  for d, k in zip(df["date"], ids)]
+    df["value"] = [comum.fmt_ind(cat[k], v) if k in cat else comum.num(v) for k, v in zip(ids, df["value"])]
+    return df
+
 run_log = comum.ler_arquivo(raiz, "run_log_latest.parquet")
 quali = comum.ler_arquivo(raiz, "quality_latest.parquet")
 
@@ -28,7 +39,7 @@ else:
         col.metric({"ok": "Ok", "vazio": "Vazio", "falha": "Falha", "skip": "Puladas"}[st_],
                    int(contagem.get(st_, 0)))
     c[5].metric("Linhas novas", int(run_log["n_novas"].sum()))
-    st.caption(f"Início da rodada (UTC): {pd.Timestamp(run_log['run_ts'].max()):%d/%m/%Y %H:%M} · "
+    st.caption(f"Início da rodada (UTC): {pd.Timestamp(run_log['run_ts'].max()):%d/%m/%y %H:%M} · "
                f"duração somada das séries: {comum.num(run_log['duracao_s'].sum(), 1)} s")
     problemas = run_log[run_log["status"] != "ok"].copy()
     if problemas.empty:
@@ -49,8 +60,8 @@ else:
     if atraso.empty:
         st.success("Nenhuma série atrasada.")
     else:
+        atraso = formata(atraso)
         atraso["indicator_id"] = atraso["indicator_id"].map(nome)
-        atraso["value"] = atraso["value"].map(comum.num)
         st.dataframe(atraso[["indicator_id", "check", "date", "value", "detail"]].rename(columns={
             "indicator_id": "Série", "check": "Checagem", "date": "Última data", "value": "Último valor",
             "detail": "Detalhe"}), hide_index=True, use_container_width=True)
@@ -66,13 +77,16 @@ else:
             out = out[out["indicator_id"] == escolha]
         out = out.sort_values("date", ascending=False)
         st.caption(f"{len(out)} ocorrências (variação com |z| > 5 contra as 60 anteriores)")
+        out = formata(out)
         out["indicator_id"] = out["indicator_id"].map(nome)
-        out["value"] = out["value"].map(comum.num)
         st.dataframe(out.head(300)[["indicator_id", "date", "value", "detail"]].rename(columns={
             "indicator_id": "Série", "date": "Data", "value": "Valor", "detail": "z"}),
             hide_index=True, use_container_width=True)
 
     lacunas = quali[quali["check"] == "gap"]
     with st.expander(f"Lacunas ({len(lacunas)})"):
-        st.dataframe(lacunas[["indicator_id", "date", "value", "detail"]], hide_index=True,
-                     use_container_width=True)
+        lac = formata(lacunas)
+        lac["indicator_id"] = lac["indicator_id"].map(nome)
+        st.dataframe(lac[["indicator_id", "date", "value", "detail"]].rename(columns={
+            "indicator_id": "Série", "date": "Data", "value": "Valor", "detail": "Detalhe"}),
+            hide_index=True, use_container_width=True)

@@ -63,25 +63,32 @@ if revisadas:
     vintages = st.toggle("Mostrar vintages (revisões)", help="Linha pontilhada: primeira versão "
                          "coletada de cada data. Revisões: " + ", ".join(revisadas))
 
-# ---- gráfico
+# ---- gráfico: cada eixo segue o formato (e a escala) da primeira série que o usa
 fig = go.Figure()
 usa_direito = any(v == "Direito" for v in eixo.values())
+janela = {k: series[k].loc[ini:fi] for k in escolhidas}
+eixos = {}  # lado -> (fator, kwargs do eixo)
+for lado in ("Esquerdo", "Direito"):
+    ks = [k for k in escolhidas if eixo[k] == lado]
+    if ks:
+        eixos[lado] = comum.eixo_ind(cat[ks[0]], pd.concat([janela[k] for k in ks]).to_numpy(float))
 for n, k in enumerate(escolhidas):
-    s = series[k].loc[ini:fi]
-    ax = "y2" if eixo[k] == "Direito" else "y"
-    unidade = cat[k].unidade
-    fig.add_scatter(x=s.index, y=s.to_numpy(), name=f"{cat[k].nome} [{unidade}]", yaxis=ax,
-                    line=dict(color=comum.CORES[n], dash=comum.TRACOS[n], width=2),
-                    hovertemplate="%{y:,.3f}")
+    s = janela[k]
+    lado = eixo[k]
+    ax = "y2" if lado == "Direito" else "y"
+    fator = eixos[lado][0]
+    comum.traco(fig, cat[k], s, fator, name=f"{cat[k].nome} [{cat[k].unidade}]", yaxis=ax,
+                line=dict(color=comum.CORES[n], dash=comum.TRACOS[n], width=2))
     if vintages and k in revisadas:
         df = completas[k].sort_values(["date", "vintage_ts"]).drop_duplicates("date", keep="first")
         df = df[(df["date"] >= ini) & (df["date"] <= fi)]
-        fig.add_scatter(x=df["date"], y=df["value"], name=f"{cat[k].nome} (1ª coleta)", yaxis=ax,
-                        line=dict(color=comum.CORES[n], width=1, dash="dot"), opacity=0.7,
-                        hovertemplate="%{y:,.3f}")
+        comum.traco(fig, cat[k], pd.Series(df["value"].to_numpy(float), index=df["date"]), fator,
+                    name=f"{cat[k].nome} (1ª coleta)", yaxis=ax, opacity=0.7,
+                    line=dict(color=comum.CORES[n], width=1, dash="dot"))
 comum.layout_plotly(fig, 460)
+fig.update_layout(yaxis=eixos["Esquerdo"][1] if "Esquerdo" in eixos else {})
 if usa_direito:
-    fig.update_layout(yaxis2=dict(overlaying="y", side="right", showgrid=False, tickformat=",.3~f"))
+    fig.update_layout(yaxis2=dict(overlaying="y", side="right", showgrid=False, **eixos["Direito"][1]))
 st.plotly_chart(fig, use_container_width=True)
 
 # ---- tabela de revisões e download
@@ -101,10 +108,13 @@ if vintages:
     if rev.empty:
         st.caption("Nenhuma data revisada no período.")
     else:
-        mostra = rev.head(50).assign(date=lambda d: d["date"].map(comum.data_pt))
-        for c in ("primeira", "última", "diferença"):
-            mostra[c] = mostra[c].map(lambda v: comum.num(v, 3))
-        st.dataframe(mostra.rename(columns={"date": "data"}), hide_index=True, use_container_width=True)
+        mostra = rev.head(50).copy()
+        mostra["data"] = [comum.fmt_data(d, cat[k]) for d, k in zip(mostra["date"], mostra["série"])]
+        for c in ("primeira", "última"):
+            mostra[c] = [comum.fmt_ind(cat[k], v) for k, v in zip(mostra["série"], mostra[c])]
+        mostra["diferença"] = [comum.fmt_dif_ind(cat[k], v) for k, v in zip(mostra["série"], mostra["diferença"])]
+        mostra = mostra[["série", "data", "primeira", "última", "versões", "diferença"]]
+        st.dataframe(mostra, hide_index=True, use_container_width=True)
     longo = pd.concat([completas[k].assign(serie=k) for k in escolhidas])
     longo = longo[(longo["date"] >= ini) & (longo["date"] <= fi)]
     csv = longo[["serie", "date", "value", "vintage_ts"]].to_csv(index=False).encode("utf-8")

@@ -16,6 +16,8 @@ ADVERSOS = {"alta", "baixa", "neutro"}
 REGRESSORES = {"pib", "selic", "ipca", "cambio", "desemprego"}
 SINAIS = {"+", "-"}
 TIPOS_CHOQUE = {"nivel", "taxa"}
+FORMATOS = {"moeda_brl", "moeda_usd", "pct", "cambio_brl", "cambio_4c", "pontos", "indice", "bp"}
+ESCALAS = {1.0, 1e3, 1e6, 1e9}
 
 
 @dataclass(frozen=True)
@@ -36,6 +38,9 @@ class Indicator:
     adverso: str = ""
     tipo_choque: str = ""
     sinais_esperados: dict = field(default_factory=dict)
+    formato: str = "indice"  # só exibição (app/formatos.py); obrigatório no YAML
+    escala_origem: float = 1.0
+    bp_de_pct: bool = False
 
 
 def _expand(raw: dict) -> list[dict]:
@@ -66,10 +71,13 @@ def validate(entries: list[dict]) -> list[str]:
     seen: set[str] = set()
     for i, e in enumerate(entries):
         ref = e.get("id") or f"#{i}"
-        optional = {"nota", "derivada", "agregacao_anual", "adverso", "tipo_choque", "sinais_esperados"}
+        optional = {"nota", "derivada", "agregacao_anual", "adverso", "tipo_choque", "sinais_esperados",
+                    "bp_de_pct"}
         if e.get("fonte") == "derivada":
             optional.add("codigo")
+        optional |= {"formato", "escala_origem"}  # têm padrão no dataclass, mas o YAML os exige
         missing = [k for k in known if k not in optional and k not in e]
+        missing += [k for k in ("formato", "escala_origem") if k not in e]
         if missing:
             errors.append(f"{ref}: campos ausentes {missing}")
             continue
@@ -87,6 +95,16 @@ def validate(entries: list[dict]) -> list[str]:
         ):
             if e[key] not in allowed:
                 errors.append(f"{ref}: {key}={e[key]!r} inválido {sorted(allowed)}")
+        if e["formato"] not in FORMATOS:
+            errors.append(f"{ref}: formato={e['formato']!r} inválido {sorted(FORMATOS)}")
+        try:
+            escala_ok = float(e["escala_origem"]) in ESCALAS
+        except (TypeError, ValueError):
+            escala_ok = False
+        if not escala_ok:
+            errors.append(f"{ref}: escala_origem={e['escala_origem']!r} inválido (1, 1e3, 1e6, 1e9)")
+        if "bp_de_pct" in e and (not isinstance(e["bp_de_pct"], bool) or e["formato"] != "bp"):
+            errors.append(f"{ref}: bp_de_pct deve ser booleano e só vale no formato bp")
         agg = e.get("agregacao_anual")
         if agg and agg not in AGREGACOES:
             errors.append(f"{ref}: agregacao_anual={agg!r} inválido {sorted(AGREGACOES)}")
@@ -151,4 +169,5 @@ def load(path: Path | None = None) -> list[Indicator]:
     errors = validate(entries)
     if errors:
         raise ValueError("catálogo inválido:\n" + "\n".join(errors))
-    return [Indicator(**{**e, "codigo": str(e.get("codigo") or "")}) for e in entries]
+    return [Indicator(**{**e, "codigo": str(e.get("codigo") or ""), "escala_origem": float(e["escala_origem"])})
+            for e in entries]

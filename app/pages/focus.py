@@ -41,7 +41,9 @@ janela = st.select_slider("Janela", ["6 meses", "12 meses", "24 meses", "Tudo"],
 meses = {"6 meses": 6, "12 meses": 12, "24 meses": 24}
 
 colunas = st.columns(2)
+cat = comum.por_id(raiz)
 for n, (v, titulo) in enumerate(VARIAVEIS):
+    ind = cat[f"{prefixo}{v}_a0"]  # os horizontes a0..a3 compartilham o formato
     fig = go.Figure()
     for j, ano in enumerate(sorted(anos)):
         s = todos[v][ano]
@@ -49,11 +51,11 @@ for n, (v, titulo) in enumerate(VARIAVEIS):
             continue
         if janela != "Tudo":
             s = s[s.index > s.index[-1] - pd.DateOffset(months=meses[janela])]
-        fig.add_scatter(x=s.index, y=s.to_numpy(), name=str(ano), mode="lines",
-                        line=dict(color=comum.CORES[j % 4], dash=comum.TRACOS[j % 4], width=2),
-                        hovertemplate="%{y:,.3f}")
+        comum.traco(fig, ind, s, name=str(ano), mode="lines",
+                    line=dict(color=comum.CORES[j % 4], dash=comum.TRACOS[j % 4], width=2))
     fig.update_layout(title=dict(text=titulo, font=dict(size=14)))
     comum.layout_plotly(fig, 330)
+    fig.update_yaxes(**comum.eixo_ind(ind)[1])
     colunas[n % 2].plotly_chart(fig, use_container_width=True)
-    ultimos = [f"{a}: {comum.num(todos[v][a].iloc[-1])}" for a in sorted(anos) if not todos[v][a].empty]
+    ultimos = [f"{a}: {comum.fmt_ind(ind, todos[v][a].iloc[-1])}" for a in sorted(anos) if not todos[v][a].empty]
     colunas[n % 2].caption("Última pesquisa — " + " · ".join(ultimos) if ultimos else "Sem dados.")
