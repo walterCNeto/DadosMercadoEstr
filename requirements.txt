@@ -1,6 +1,6 @@
 # dependências do app Streamlit (Streamlit Cloud); o coletor usa o pyproject.toml
 streamlit>=1.40
-pandas>=2.2
+pandas>=2.2,<3
 pyarrow>=15
 plotly>=5.20
 pyyaml>=6
