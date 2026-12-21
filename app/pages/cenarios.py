@@ -98,7 +98,7 @@ def estilo_tabela(mostra: pd.DataFrame, tabela: pd.DataFrame):
 def figura(tabela: pd.DataFrame, historico: pd.DataFrame, rotulos: dict) -> go.Figure:
     chaves = [k for k, _ in saida.FIGURA]
     fig = make_subplots(rows=4, cols=2, subplot_titles=[rotulos[k] for k in chaves],
-                        vertical_spacing=0.09, horizontal_spacing=0.08)
+                        vertical_spacing=0.14, horizontal_spacing=0.08)
     linhas = tabela.set_index("indicador")
     cat = comum.por_id(comum.raiz())
     for n, k in enumerate(chaves):
@@ -107,12 +107,13 @@ def figura(tabela: pd.DataFrame, historico: pd.DataFrame, rotulos: dict) -> go.F
         ind = cat[k]
         ligacao = [h.index[-1], *ANOS]
         fator, eixo = comum.eixo_ind(ind, np.r_[h.to_numpy(float), linhas.loc[k, COL_VALOR].to_numpy(float)])
-        fig.add_scatter(x=h.index, y=h.to_numpy(float) * fator, row=r, col=c, name="histórico",
+        fig.add_scatter(x=h.index, y=h.to_numpy(float) * fator, row=r, col=c, name="Histórico",
                         line=dict(color=comum.CINZA, width=2), legendgroup="h", showlegend=n == 0,
                         customdata=comum.textos_hover(ind, h.to_numpy(float)), hovertemplate="%{customdata}")
-        for cen, cor, traco in (("base", comum.CINZA_ESCURO, "solid"), ("estresse", comum.DESTAQUE, "dash")):
+        for cen, nome, cor, traco in (("base", "Base", "#000000", "solid"),
+                                      ("estresse", "Estresse", comum.DESTAQUE, "dash")):
             y = [h.iloc[-1], *(linhas.at[k, f"{a}_{cen}"] for a in ANOS)]
-            fig.add_scatter(x=ligacao, y=np.asarray(y, float) * fator, row=r, col=c, name=cen, legendgroup=cen,
+            fig.add_scatter(x=ligacao, y=np.asarray(y, float) * fator, row=r, col=c, name=nome, legendgroup=cen,
                             showlegend=n == 0, line=dict(color=cor, dash=traco, width=2),
                             mode="lines+markers", marker=dict(size=5),
                             customdata=comum.textos_hover(ind, y), hovertemplate="%{customdata}")
@@ -120,7 +121,9 @@ def figura(tabela: pd.DataFrame, historico: pd.DataFrame, rotulos: dict) -> go.F
     comum.layout_plotly(fig, 900)
     fig.update_layout(hovermode="x")
     fig.update_xaxes(dtick=1)
-    fig.update_annotations(font=dict(size=12), xanchor="left", x=0)  # títulos à esquerda
+    comum.titulos_no_painel(fig)
+    fig.update_layout(legend=dict(orientation="h", x=0, xanchor="left", y=1.0, yanchor="bottom"),
+                      margin=dict(t=70))
     return fig
 
 

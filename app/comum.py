@@ -242,6 +242,16 @@ def cabecalho(titulo: str, legenda: str = "") -> None:
         st.caption(legenda)
 
 
+def titulos_no_painel(fig, y: float = 1.08, tamanho: int = 12):
+    """Ancora o título de cada painel (subplot_titles, em ordem linha a linha) no domínio do próprio
+    painel, canto superior esquerdo. Nunca force `x` em todas as anotações: empilha a coluna direita
+    sobre a esquerda."""
+    for n, ann in enumerate(fig.layout.annotations, start=1):
+        ann.update(xref=f"x{n if n > 1 else ''} domain", yref=f"y{n if n > 1 else ''} domain",
+                   x=0, y=y, xanchor="left", yanchor="bottom", font=dict(size=tamanho))
+    return fig
+
+
 def layout_plotly(fig, altura: int = 420):
     """Visual sóbrio: fundo branco, grade cinza clara, números pt-BR (formato do eixo y: `eixo_ind`)."""
     fig.update_layout(

@@ -242,3 +242,25 @@ def test_cartao_formatado_e_adverso(com_dados):
     html = comum.cartao(cat["credito_total"], s * 1e6, date(2026, 7, 1))
     assert "tri" in html
 
+
+
+@pytest.mark.parametrize("pagina", ["painel", "serie", "focus", "cenarios", "qualidade"])
+def test_titulos_de_paineis_ancorados_no_proprio_dominio(com_dados, pagina, monkeypatch):
+    """Figuras com subplots: cada título aponta para o domain do seu painel (pares xref/yref distintos)."""
+    import streamlit as st
+    figuras = []
+    original = st.plotly_chart
+    monkeypatch.setattr(st, "plotly_chart", lambda fig, *a, **k: (figuras.append(fig), original(fig, *a, **k))[1])
+    _sem_excecao(_pagina(f"pages/{pagina}.py").run())
+    assert figuras or pagina in ("painel", "focus", "qualidade")  # cenarios e serie sempre desenham
+    for fig in figuras:
+        if not any(k.startswith("xaxis") and k != "xaxis" for k in fig.layout.to_plotly_json()):
+            continue  # sem subplots
+        anns = [a for a in fig.layout.annotations if a.text]
+        assert anns, "figura com subplots sem títulos"
+        for n, a in enumerate(anns, start=1):
+            assert a.xref == f"x{n if n > 1 else ''} domain"
+            assert a.yref == f"y{n if n > 1 else ''} domain"
+            assert (a.x, a.y) == (0, 1.08) and a.xanchor == "left"
+        refs = {(a.xref, a.yref) for a in anns}
+        assert len(refs) == len(anns)  # um painel por título, sem sobreposição
