@@ -10,18 +10,27 @@ from . import dados, satelites
 
 ANOS = (2027, 2028, 2029)
 INICIO_AMOSTRA = 2000
+# id -> (prefixo Focus, escala para a unidade do catálogo): mediana usada direto
 FOCUS = {
-    "ipca": "focus_ipca",
-    "pib_real_aa": "focus_pib",
-    "selic_meta": "focus_selic",
-    "ptax": "focus_cambio",
+    "ipca": ("focus_ipca", 1),
+    "pib_real_aa": ("focus_pib", 1),
+    "selic_meta": ("focus_selic", 1),
+    "ptax": ("focus_cambio", 1),
+    "primario_pib_sup": ("focus_primario", 1),  # Focus: + = superávit
+    "dbgg_pib": ("focus_dbgg", 1),
+    "balanca_comercial": ("focus_balanca", 1e9),  # Focus em US$ bilhões
 }
+# preços de mercado: base = último valor; estresse = choque do episódio com trava
+MERCADO = {"ibovespa", "sp500", "eurusd", "vix", "ust10", "fed_funds"}
 # sem expectativa de mercado: último valor repetido
-CONSTANTES = {"sp500", "vix", "ust10", "fed_funds", "eurusd", "cds_5a", "embi_br"}
+CONSTANTES = MERCADO | {"cds_5a", "embi_br"}
 # trimestral anualizado, muito ruidoso: repete a média dos últimos 4 trimestres
 CONSTANTES_MEDIA = {"pib_eua"}
 # regressores das satélites, sempre necessários
 ANCORAS = ("pib_real_aa", "selic_meta", "ipca", "ptax")
+PIB_NOMINAL = "pib_nominal_12m"
+RS_SUP = "primario_rs_sup"
+PIB_PCT_SUP = "primario_pib_sup"
 
 
 @dataclass
@@ -32,6 +41,7 @@ class Base:
     satelites: pd.DataFrame
     data_focus: pd.Timestamp
     corrente: pd.Series  # estimativa do ano anterior ao horizonte
+    pib_nominal: pd.Series | None = None  # R$ milhões, anos corrente e do horizonte
 
 
 def tipo_choque(ind, serie: pd.Series) -> str:
@@ -48,8 +58,9 @@ def ids_necessarios(catalogo) -> list[str]:
     for i in catalogo:
         if i.icaap and i.derivada:
             ids += derived.refs(i.derivada)
-    focus = [f"{p}_a{h}" for p in FOCUS.values() for h in range(4)]
-    return list(dict.fromkeys([*ids, *ANCORAS, *focus]))
+    focus = [f"{p}_a{h}" for p, _ in FOCUS.values() for h in range(4)]
+    extra = [PIB_NOMINAL] if RS_SUP in ids else []
+    return list(dict.fromkeys([*ids, *ANCORAS, *focus, *extra]))
 
 
 def focus(series: dict, prefixo: str, anos) -> tuple[pd.Series, pd.Timestamp]:
@@ -66,6 +77,110 @@ def focus(series: dict, prefixo: str, anos) -> tuple[pd.Series, pd.Timestamp]:
     return pd.Series(saida), data
 
 
+def _interpola(conhecido: pd.Series, alvos: pd.Series, qs, geometrica: bool) -> pd.Series:
+    """Fim de trimestre entre o último valor conhecido e os alvos de fim de ano."""
+    ordinal = lambda q: q.year * 4 + q.quarter  # noqa: E731
+    ultimo = conhecido.dropna().index[-1]
+    pontos = {ordinal(ultimo): conhecido[ultimo]}
+    pontos.update({a * 4 + 4: v for a, v in alvos.items() if a * 4 + 4 > ordinal(ultimo)})
+    xs = np.array(sorted(pontos))
+    ys = np.array([pontos[x] for x in xs], float)
+    ys = np.log(ys) if geometrica else ys
+    v = np.interp([ordinal(q) for q in qs], xs, ys)
+    return pd.Series(np.exp(v) if geometrica else v, index=qs)
+
+
+def _repartir(conhecidos: pd.Series, alvo: float, composta: bool) -> pd.Series:
+    """Trimestres desconhecidos do ano, iguais, de modo que o ano feche no `alvo`.
+
+    `composta`: IPCA do ano = produto dos trimestres; senão, média (PIB a/a).
+    """
+    n = int(conhecidos.isna().sum())
+    k = conhecidos.dropna().to_numpy(float)
+    if composta:
+        resto = (1 + alvo / 100) / np.prod(1 + k / 100)
+        fill = (resto ** (1 / n) - 1) * 100
+    else:
+        fill = (4 * alvo - k.sum()) / n
+    return conhecidos.fillna(fill)
+
+
+def macro_trimestral(series: dict, caminhos: dict, corrente: int, anos) -> pd.DataFrame:
+    """Regressores macro trimestrais: realizado até o 3º tri do ano corrente, depois Focus.
+
+    Fim de ano da Selic e do câmbio = Focus, interpolados (linear e geométrica) entre
+    trimestres; PIB a/a e IPCA do ano repartidos em trimestres iguais, de modo que a
+    média (PIB) e o acumulado (IPCA) anuais coincidam com o Focus.
+    """
+    ultimo = anos[-1]
+    cut = pd.Period(f"{corrente}Q4")
+    qs = pd.period_range(f"{INICIO_AMOSTRA}Q1", f"{ultimo}Q4", freq="Q")
+    ini = INICIO_AMOSTRA
+
+    def real(key, como, freq):
+        q = dados.trimestral(series[key], como, freq, ini, ultimo)
+        q[q.index >= cut] = np.nan
+        return q
+
+    pib, ipca = real("pib_real_aa", "media", "Q"), real("ipca", "composta", "M")
+    selic, ptax = real("selic_meta", "fim", "D"), real("ptax", "fim", "D")
+    futuros = pd.period_range(selic.index[selic.index < cut].max() + 1, qs[-1], freq="Q")
+    for key, serie in (("selic_meta", selic), ("ptax", ptax)):
+        alvos = caminhos[key].loc[corrente:]
+        serie.loc[futuros] = _interpola(serie, alvos, futuros, key == "ptax")
+    for key, serie, comp in (("pib_real_aa", pib, False), ("ipca", ipca, True)):
+        for ano in range(corrente, ultimo + 1):
+            idx = [q for q in qs if q.year == ano]
+            serie.loc[idx] = _repartir(serie.loc[idx], caminhos[key][ano], comp)
+    cambio = 100 * np.log(ptax).diff()
+    return pd.DataFrame({"pib": pib, "selic": selic, "ipca": ipca, "cambio": cambio})
+
+
+def pib_nominal(s: pd.Series, pib: pd.Series, ipca: pd.Series, corrente: int, anos) -> pd.Series:
+    """PIB nominal (R$ milhões) de fim de `corrente` e dos anos do horizonte.
+
+    Âncora: PIB 12 meses mais recente do SGS, levado até dezembro do ano corrente
+    pelo crescimento nominal esperado (PIB real × (1+IPCA), Focus) rateado por mês;
+    depois, ano a ano, PIB real × (1+IPCA).
+    """
+    s = s.dropna()
+    ultimo = s.index[-1]
+    meses = (corrente * 12 + 11) - (ultimo.year * 12 + ultimo.month - 1)
+    nivel0 = float(s.iloc[-1]) * ((1 + pib[corrente] / 100) * (1 + ipca[corrente] / 100)) ** (meses / 12)
+    cadeia = encadear(nivel0, [pib[a] for a in anos], [ipca[a] for a in anos])
+    return pd.Series([nivel0, *cadeia], index=[corrente, *anos])
+
+
+def encadear(nivel0: float, pib, ipca) -> np.ndarray:
+    """PIB nominal ano a ano: nível anterior × (1 + PIB real) × (1 + IPCA)."""
+    cresc = (1 + np.asarray(pib, float) / 100) * (1 + np.asarray(ipca, float) / 100)
+    return nivel0 * np.cumprod(cresc)
+
+
+def _satelite(ind, key, s, macro_q, tipo, anos, corrente):
+    """(caminho anual de `corrente` e `anos`, equação, nota) ou (None, None, nota)."""
+    como = ind.agregacao_anual
+    nivel = dados.trimestral(s, como, ind.frequencia, INICIO_AMOSTRA, anos[-1])
+    log = tipo == "log"
+    dep = 100 * np.log(nivel).diff() if log else nivel
+    eq = satelites.estimar(dep, macro_q)
+    if eq is None:
+        return None, None, "amostra insuficiente para a equação satélite"
+    ultimo_q = nivel.dropna().index[-1]
+    desde, ate = ultimo_q + 1, pd.Period(f"{anos[-1]}Q4")
+    proj = satelites.projetar(eq, macro_q, float(dep[ultimo_q]), ate, desde)
+    if log:
+        proj = nivel[ultimo_q] * np.exp(proj.cumsum() / 100)
+    completo = pd.concat([nivel.loc[:ultimo_q], proj])
+    anual = dados.anualizar(completo, como)
+    caminho = anual.loc[[corrente, *anos]]
+    nota = (
+        f"satélite trimestral em {' + '.join(eq['regressores'])} (R² {eq['r2']:.2f}, "
+        f"n={eq['n']}); projetado de {desde} a {ate}, anualizado por {como}"
+    )
+    return caminho, eq, nota
+
+
 def construir(catalogo, series: dict, anos=ANOS) -> Base:
     by_id = {i.id: i for i in catalogo}
     icaap = [i for i in catalogo if i.icaap]
@@ -75,31 +190,20 @@ def construir(catalogo, series: dict, anos=ANOS) -> Base:
 
     corrente = anos[0] - 1
     anos_ext = [corrente, *anos]
-    historico = range(INICIO_AMOSTRA, corrente)  # só anos encerrados
-
-    def hist(key):
-        ind = by_id[key]
-        return dados.anual(series[key], ind.agregacao_anual, ind.frequencia, historico)
 
     caminhos, origem, nota, datas = {}, {}, {}, []
-    for key, prefixo in FOCUS.items():
+    for key, (prefixo, escala) in FOCUS.items():
+        if key not in by_id or (key not in ANCORAS and not by_id[key].icaap):
+            continue
         caminhos[key], data = focus(series, prefixo, anos_ext)
+        caminhos[key] = caminhos[key] * escala
         datas.append(data)
-        origem[key], nota[key] = "focus", f"mediana Focus de {data:%Y-%m-%d}"
-
-    def macro(anuais: dict) -> pd.DataFrame:
-        cambio = 100 * np.log(anuais["ptax"]).diff()
-        return pd.DataFrame(
-            {"pib": anuais["pib_real_aa"], "selic": anuais["selic_meta"],
-             "ipca": anuais["ipca"], "cambio": cambio}
-        )
-
-    macro_hist = macro({k: hist(k) for k in ANCORAS})
-    # o câmbio do ano corrente precisa do ano anterior para a variação
-    futuro = {
-        k: pd.concat([hist(k).loc[[corrente - 1]], caminhos[k]]) for k in ANCORAS
-    }
-    macro_fut = macro(futuro)
+        origem[key], nota[key] = "focus", f"mediana Focus de {data:%Y-%m-%d}, sem reagregação"
+    for key in ANCORAS:
+        if key not in caminhos:
+            caminhos[key], data = focus(series, FOCUS[key][0], anos_ext)
+            datas.append(data)
+    macro_q = macro_trimestral(series, caminhos, corrente, anos)
 
     equacoes = []
     for ind in icaap:
@@ -122,34 +226,29 @@ def construir(catalogo, series: dict, anos=ANOS) -> Base:
             origem[key] = "constante"
             continue
 
-        log = tipo_choque(ind, s) == "log"
-        y = hist(key)
-        atual = dados.ultimos_12m(s, ind.agregacao_anual)
-        anterior = y.get(corrente - 1, np.nan)
-        dep = 100 * np.log(y).diff() if log else y
-        ultimo = 100 * np.log(atual / anterior) if log else atual
-        eq = satelites.estimar(dep, macro_hist)
+        tipo = tipo_choque(ind, s)
         origem[key] = "satelite"
+        caminho, eq, nota[key] = _satelite(ind, key, s, macro_q, tipo, anos, corrente)
         if eq is None:
             caminhos[key] = pd.Series(np.nan, index=anos_ext)
-            nota[key] = "amostra insuficiente para a equação satélite"
             continue
-        proj = satelites.projetar(eq, macro_fut, ultimo, anos)
-        if log:
-            proj = atual * np.exp(proj.cumsum() / 100)
-        caminhos[key] = pd.concat([pd.Series({corrente: atual}), proj])
-        nota[key] = (
-            f"satélite em {' + '.join(eq['regressores'])} (R² {eq['r2']:.2f}); "
-            f"{corrente} = ano móvel até {s.index[-1]:%Y-%m-%d}"
-        )
-        equacoes.append(satelites.linha(key, "var_log_pct" if log else "nivel", eq))
+        caminhos[key] = caminho
+        equacoes.append(satelites.linha(key, "var_log_pct" if tipo == "log" else "nivel", eq))
 
     # média anual do câmbio: média entre os fechamentos esperados de t-1 e t
     if "ptax_media_mensal" in by_id:
-        fx = futuro["ptax"]
+        fx = pd.concat([series_anual_ptax(series, by_id, corrente - 1), caminhos["ptax"]])
         caminhos["ptax_media_mensal"] = ((fx + fx.shift(1)) / 2).loc[anos_ext]
         origem["ptax_media_mensal"] = "focus"
         nota["ptax_media_mensal"] = "média dos câmbios Focus de fim de ano t-1 e t"
+
+    pn = None
+    if RS_SUP in by_id and by_id[RS_SUP].icaap:
+        pn = pib_nominal(series[PIB_NOMINAL], caminhos["pib_real_aa"], caminhos["ipca"],
+                         corrente, anos)
+        caminhos[RS_SUP] = caminhos[PIB_PCT_SUP] / 100 * pn
+        origem[RS_SUP] = "identidade"
+        nota[RS_SUP] = "% PIB (Focus) × PIB nominal projetado (PIB real × (1+IPCA), Focus)"
 
     pendentes = [i for i in icaap if i.derivada and i.id not in caminhos]
     while pendentes:
@@ -177,4 +276,10 @@ def construir(catalogo, series: dict, anos=ANOS) -> Base:
         columns=list(anos),
     )
     ponte = pd.Series({i.id: caminhos[i.id].loc[corrente] for i in icaap}, dtype=float)
-    return Base(valores, origem, nota, pd.DataFrame(equacoes), max(datas), ponte)
+    return Base(valores, origem, nota, pd.DataFrame(equacoes), max(datas), ponte, pn)
+
+
+def series_anual_ptax(series, by_id, ano) -> pd.Series:
+    """Câmbio de fim de ano realizado (para a média de `ano`+1 com o ano anterior)."""
+    ind = by_id["ptax"]
+    return dados.anual(series["ptax"], ind.agregacao_anual, ind.frequencia, [ano])

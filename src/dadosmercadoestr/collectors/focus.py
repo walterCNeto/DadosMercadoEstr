@@ -1,6 +1,7 @@
 """BCB Focus (Olinda). `codigo` = tipo:indicador:horizonte[:tipoCalculo]
 
   anual:IPCA:1        mediana anual (base de 30 dias) para o ano corrente+1
+  anual:Balança comercial:1:Saldo   idem, filtrando `IndicadorDetalhe`
   top5:Selic:2:L      mediana Top5 (L = longo prazo) para o ano corrente+2
 
 `date` é a data da pesquisa; o ano de referência é ano(date) + horizonte.
@@ -41,11 +42,13 @@ def _download(resource: str, indicator: str, start: date, end: date) -> tuple:
 def fetch(codigo: str, start: date, end: date):
     kind, indicator, horizon, *calc = codigo.split(":")
     horizon = int(horizon)
+    detalhe = calc[0] if kind == "anual" and calc else None
     rows = [
         r
         for r in _download(RESOURCES[kind], indicator, start, end)
         if int(r["DataReferencia"]) == int(r["Data"][:4]) + horizon
         and (kind != "anual" or r.get("baseCalculo") == 0)
+        and (detalhe is None or r.get("IndicadorDetalhe") == detalhe)
         and (kind != "top5" or r.get("tipoCalculo") == (calc[0] if calc else "L"))
     ]
     return to_frame(

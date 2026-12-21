@@ -41,19 +41,21 @@ def _agrega(valores: np.ndarray, como: str) -> float:
     raise ValueError(f"agregação desconhecida: {como!r}")
 
 
-def agregar(s: pd.Series, como: str, freq: str, inicio: pd.Timestamp) -> float:
-    """Valor do bloco de 12 meses iniciado em `inicio`; NaN se incompleto.
+def agregar(
+    s: pd.Series, como: str, freq: str, inicio: pd.Timestamp, meses: int = 12
+) -> float:
+    """Valor do bloco de `meses` meses iniciado em `inicio`; NaN se incompleto.
 
     `fim` só exige dado no último período; as demais exigem o bloco inteiro.
     """
-    fim = inicio + pd.DateOffset(months=12)
+    fim = inicio + pd.DateOffset(months=meses)
     bloco = s[(s.index >= inicio) & (s.index < fim)].dropna()
     if bloco.empty:
         return np.nan
     if freq in ("M", "Q"):
-        meses = 1 if freq == "M" else 3
-        cobre_fim = bloco.index[-1] >= fim - pd.DateOffset(months=meses)
-        completo = len(bloco) == 12 // meses
+        meses_freq, meses_bloco = (1 if freq == "M" else 3), meses
+        cobre_fim = bloco.index[-1] >= fim - pd.DateOffset(months=meses_freq)
+        completo = len(bloco) == meses_bloco // meses_freq
     else:
         cobre_fim = bloco.index[-1] >= fim - FOLGA_DIARIA
         completo = cobre_fim and bloco.index[0] <= inicio + FOLGA_DIARIA
@@ -66,6 +68,22 @@ def anual(s: pd.Series, como: str, freq: str, anos) -> pd.Series:
     """Anos civis."""
     valores = [agregar(s, como, freq, pd.Timestamp(year=a, month=1, day=1)) for a in anos]
     return pd.Series(valores, index=list(anos), dtype=float)
+
+
+def trimestral(s: pd.Series, como: str, freq: str, inicio: int, fim: int) -> pd.Series:
+    """Trimestres de `inicio` a `fim` (anos), índice PeriodIndex; incompleto = NaN."""
+    trimestres = pd.period_range(f"{inicio}Q1", f"{fim}Q4", freq="Q")
+    valores = [agregar(s, como, freq, p.start_time, meses=3) for p in trimestres]
+    return pd.Series(valores, index=trimestres, dtype=float)
+
+
+def anualizar(q: pd.Series, como: str) -> pd.Series:
+    """Série trimestral (PeriodIndex) em anual; ano sem 4 trimestres vira NaN."""
+    saida = {}
+    for ano, g in q.groupby(q.index.year):
+        v = g.to_numpy(float)
+        saida[ano] = np.nan if len(v) < 4 or np.isnan(v).any() else _agrega(v, como)
+    return pd.Series(saida, dtype=float)
 
 
 def ultimos_12m(s: pd.Series, como: str) -> float:

@@ -87,6 +87,19 @@ def test_focus_anual_filters_horizon_and_base(monkeypatch):
     assert len(calls) == 1 and "%20" in calls[0][0]
 
 
+def test_focus_anual_filtra_detalhe(monkeypatch):
+    focus._download.cache_clear()
+    monkeypatch.setattr(
+        focus,
+        "_download",
+        lambda *a: tuple(
+            focus_row("2026-03-06", "2027", v, baseCalculo=0, IndicadorDetalhe=d)
+            for d, v in (("Exportações", 380.0), ("Saldo", 82.0), ("Importações", 300.0))
+        ),
+    )
+    check(focus.fetch("anual:Balança comercial:1:Saldo", START, END), [82.0])
+
+
 def test_focus_top5_filters_calculation_type(monkeypatch):
     focus._download.cache_clear()
     mock(

@@ -6,6 +6,7 @@
 # Derivadas (`fonte: derivada`, sem `codigo`): `derivada` é uma expressão sobre ids do
 # catálogo (+ - * /, números e media_mensal(id), que só considera meses encerrados).
 # `horizontes: [0, 1]` gera um indicador por ano à frente (id_a0, id_a1).
+# `adverso` (alta | baixa), obrigatório nos icaap: sentido adverso do indicador no estresse.
 # `agregacao_anual` (fim | media | soma | composta): como o ano (ou bloco de 12 meses) vira um número
 # nos cenários. `composta` acumula variações % do período.
 - id: pib_real_aa
@@ -18,6 +19,7 @@
   agregacao_anual: media
   transformacao: nivel
   icaap: true
+  adverso: baixa
   status: ok
 - id: pib_real_tri
   nome: PIB real, trimestre vs trimestre anterior (dessazonalizado)
@@ -40,6 +42,7 @@
   agregacao_anual: media
   transformacao: nivel
   icaap: true
+  adverso: alta
   status: ok
 - id: pim
   nome: PIM-PF indústria geral, índice com ajuste sazonal
@@ -51,6 +54,7 @@
   agregacao_anual: media
   transformacao: var_aa
   icaap: true
+  adverso: baixa
   status: ok
 - id: pmc_ampliado
   nome: PMC varejo ampliado, volume com ajuste sazonal
@@ -62,6 +66,7 @@
   agregacao_anual: media
   transformacao: var_aa
   icaap: true
+  adverso: baixa
   status: ok
 - id: pms
   nome: PMS volume de serviços, com ajuste sazonal
@@ -73,6 +78,7 @@
   agregacao_anual: media
   transformacao: var_aa
   icaap: true
+  adverso: baixa
   status: ok
 - id: confianca_empresarial
   nome: ICEI geral (CNI)
@@ -84,6 +90,7 @@
   agregacao_anual: media
   transformacao: nivel
   icaap: true
+  adverso: baixa
   status: ok
   nota: ICEI/CNI no lugar da sondagem FGV (paga). Ipeadata porque o SGS 7341 só traz um ponto por trimestre.
 - id: confianca_consumidor
@@ -96,6 +103,7 @@
   agregacao_anual: media
   transformacao: nivel
   icaap: true
+  adverso: baixa
   status: ok
   nota: ICC Fecomercio-SP no lugar da sondagem FGV (paga).
 - id: primario_rs
@@ -107,7 +115,7 @@
   unidade: R$ milhões
   agregacao_anual: soma
   transformacao: soma_12m
-  icaap: true
+  icaap: false
   status: ok
   nota: 'Critério NFSP: valor positivo = déficit; negativo = superávit.'
 - id: primario_pib
@@ -119,7 +127,7 @@
   unidade: '% PIB'
   agregacao_anual: fim
   transformacao: nivel
-  icaap: true
+  icaap: false
   status: ok
   nota: 'Critério NFSP: valor positivo = déficit; negativo = superávit.'
 - id: primario_rs_sup
@@ -132,6 +140,7 @@
   agregacao_anual: soma
   transformacao: soma_12m
   icaap: true
+  adverso: baixa
   status: ok
   nota: positivo = superávit
 - id: primario_pib_sup
@@ -144,6 +153,7 @@
   agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: baixa
   status: ok
   nota: positivo = superávit
 - id: dbgg_pib
@@ -156,6 +166,7 @@
   agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: alta
   status: ok
 - id: balanca_comercial
   nome: Balança comercial (exportações - importações, FOB)
@@ -167,6 +178,7 @@
   agregacao_anual: soma
   transformacao: soma_12m
   icaap: true
+  adverso: baixa
   status: ok
 - id: ptax
   nome: PTAX venda, US$
@@ -178,6 +190,7 @@
   agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: alta
   status: ok
 - id: ptax_media_mensal
   nome: PTAX venda, média mensal
@@ -189,6 +202,7 @@
   agregacao_anual: media
   transformacao: nivel
   icaap: true
+  adverso: alta
   status: ok
   nota: Só meses encerrados.
 - id: ipca
@@ -201,6 +215,7 @@
   agregacao_anual: composta
   transformacao: acum_12m
   icaap: true
+  adverso: alta
   status: ok
 - id: ipca_livres
   nome: IPCA itens livres
@@ -212,6 +227,7 @@
   agregacao_anual: composta
   transformacao: acum_12m
   icaap: true
+  adverso: alta
   status: ok
 - id: igpm
   nome: IGP-M
@@ -223,6 +239,7 @@
   agregacao_anual: composta
   transformacao: acum_12m
   icaap: true
+  adverso: alta
   status: ok
 - id: selic_meta
   nome: Meta Selic
@@ -234,6 +251,7 @@
   agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: alta
   status: ok
 - id: selic_diaria
   nome: Taxa Selic diária efetiva
@@ -256,6 +274,7 @@
   agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: alta
   status: ok
 - id: credito_total
   nome: Saldo da carteira de crédito total
@@ -278,6 +297,7 @@
   agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: baixa
   status: ok
 - id: credito_pj_pib
   nome: Crédito PJ / PIB
@@ -289,6 +309,7 @@
   agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: baixa
   status: ok
 - id: credito_pf_pib
   nome: Crédito PF / PIB
@@ -300,6 +321,7 @@
   agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: baixa
   status: ok
 - id: inad_pf_livres
   nome: Inadimplência PF, recursos livres
@@ -311,6 +333,7 @@
   agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: alta
   status: ok
 - id: inad_pj_livres
   nome: Inadimplência PJ, recursos livres
@@ -322,6 +345,7 @@
   agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: alta
   status: ok
 - id: inad_total_livres
   nome: Inadimplência total, recursos livres
@@ -333,6 +357,7 @@
   agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: alta
   status: ok
 - id: ibovespa
   nome: Ibovespa (fechamento)
@@ -344,6 +369,7 @@
   agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: baixa
   status: ok
 - id: embi_br
   nome: EMBI+ Risco-Brasil (JP Morgan)
@@ -355,6 +381,7 @@
   agregacao_anual: media
   transformacao: nivel
   icaap: true
+  adverso: alta
   status: historico
   nota: 'Série congelada: INATIVA no Ipeadata, último valor em 2024-07-30. Sem substituto gratuito
     para o Brasil.'
@@ -368,6 +395,7 @@
   agregacao_anual: media
   transformacao: nivel
   icaap: true
+  adverso: alta
   status: proxy
   nota: 'Sem CDS gratuito e EMBI+ descontinuado. Proxy FRACA: OAS ICE BofA de corporativos da América
     Latina, não é risco soberano do Brasil. FRED limita o histórico das séries ICE.'
@@ -381,6 +409,7 @@
   agregacao_anual: media
   transformacao: var_aa
   icaap: true
+  adverso: baixa
   status: proxy
   nota: CRB é pago. IC-Br (BCB) é índice de commodities em R$, inclui efeito do câmbio.
 - id: focus_ipca
@@ -475,6 +504,50 @@
   icaap: false
   status: ok
   horizontes: *id001
+- id: focus_primario
+  nome: Focus Resultado primário (% PIB, + = superávit), mediana
+  bloco: BRA
+  fonte: focus
+  codigo: anual:Resultado primário:{h}
+  frequencia: D
+  unidade: '% PIB'
+  transformacao: nivel
+  icaap: false
+  status: ok
+  horizontes: *id001
+- id: focus_dbgg
+  nome: Focus Dívida bruta do governo geral (% PIB), mediana
+  bloco: BRA
+  fonte: focus
+  codigo: anual:Dívida bruta do governo geral:{h}
+  frequencia: D
+  unidade: '% PIB'
+  transformacao: nivel
+  icaap: false
+  status: ok
+  horizontes: *id001
+- id: focus_balanca
+  nome: Focus Balança comercial, saldo (US$ bilhões), mediana
+  bloco: BRA
+  fonte: focus
+  codigo: anual:Balança comercial:{h}:Saldo
+  frequencia: D
+  unidade: US$ bilhões
+  transformacao: nivel
+  icaap: false
+  status: ok
+  horizontes: *id001
+- id: pib_nominal_12m
+  nome: PIB acumulado em 12 meses, valores correntes
+  bloco: BRA
+  fonte: sgs
+  codigo: '4382'
+  frequencia: M
+  unidade: R$ milhões
+  agregacao_anual: fim
+  transformacao: nivel
+  icaap: false
+  status: ok
 - id: pib_eua
   nome: PIB real EUA, variação trimestral anualizada
   bloco: EXT
@@ -485,19 +558,21 @@
   agregacao_anual: media
   transformacao: nivel
   icaap: true
+  adverso: baixa
   status: ok
 - id: sp500
   nome: S&P 500
   bloco: EXT
-  fonte: fred
-  codigo: SP500
+  fonte: yfinance
+  codigo: ^GSPC
   frequencia: D
   unidade: pontos
   agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: baixa
   status: ok
-  nota: FRED publica só os últimos 10 anos.
+  nota: Yahoo Finance (^GSPC) com histórico desde 1990; o FRED publica só os últimos 10 anos.
 - id: fed_funds
   nome: Fed Funds efetiva
   bloco: EXT
@@ -508,6 +583,7 @@
   agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: alta
   status: ok
 - id: ust10
   nome: Treasury 10 anos
@@ -519,6 +595,7 @@
   agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: alta
   status: ok
 - id: vix
   nome: VIX
@@ -530,6 +607,7 @@
   agregacao_anual: media
   transformacao: nivel
   icaap: true
+  adverso: alta
   status: ok
 - id: eurusd
   nome: EUR/USD
@@ -541,6 +619,7 @@
   agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: baixa
   status: ok
   nota: 'Divulgação semanal pelo FRED: defasagem de cerca de uma semana.'
 - id: icbr_usd
@@ -553,5 +632,6 @@
   agregacao_anual: media
   transformacao: var_aa
   icaap: true
+  adverso: baixa
   status: proxy
   nota: IC-Br (id crb) dividido pela PTAX média do mês; aproxima commodities sem o câmbio.

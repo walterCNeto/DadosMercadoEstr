@@ -118,17 +118,25 @@ def export(
 def gerar_cenarios(
     severidade: float = typer.Option(1.0, min=0.0, help="multiplica os choques"),
     episodio: Optional[str] = typer.Option(None, help="padrão: pior PIB acumulado"),
+    trava: bool = typer.Option(
+        True, "--trava/--no-trava",
+        help="choque acumulado = o mais adverso já atingido no episódio (premissa conservadora)",
+    ),
 ) -> None:
     """Gera a tabela ICAAP, as satélites e a figura em cenarios/output."""
     from .cenarios import saida  # matplotlib só quando preciso
 
     try:
-        res = saida.gerar(severidade, episodio)
+        res = saida.gerar(severidade, episodio, trava=trava)
     except ValueError as exc:
         typer.echo(f"erro: {exc}", err=True)
         raise typer.Exit(1)
     typer.echo(res.tabela[saida.COLUNAS_TELA].to_string(index=False, float_format="%.3f"))
-    typer.echo(f"episódio: {res.episodio.id} (severidade {severidade})")
+    typer.echo(f"episódio: {res.episodio.id} (severidade {severidade}, trava {'ligada' if trava else 'desligada'})")
+    fav = saida.lado_favoravel(res.tabela)
+    typer.echo("estresse do lado favorável da base: " + ("nenhum" if fav.empty else ""))
+    if not fav.empty:
+        typer.echo(fav.to_string(index=False))
     for caminho in res.arquivos:
         typer.echo(str(caminho))
 

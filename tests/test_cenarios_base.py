@@ -31,15 +31,112 @@ def test_bloco_fora_do_ano_civil_e_trimestral():
     assert dados.agregar(s, "media", "Q", pd.Timestamp("2014-10-01")) == 4.5
 
 
-def test_satelite_recupera_coeficientes_e_usa_no_maximo_dois():
+def test_satelite_recupera_coeficientes_e_limita_regressores():
     rng = np.random.default_rng(1)
-    anos = range(2001, 2026)
-    macro = pd.DataFrame(rng.normal(size=(25, 4)), index=anos, columns=satelites.MACRO)
-    y = 2 + 3 * macro["pib"] - 1.5 * macro["selic"] + rng.normal(scale=0.01, size=25)
+    qs = pd.period_range("2000Q1", periods=100, freq="Q")
+    macro = pd.DataFrame(rng.normal(size=(100, 4)), index=qs, columns=satelites.MACRO)
+    y = 2 + 3 * macro["pib"] - 1.5 * macro["selic"] + rng.normal(scale=0.01, size=100)
     eq = satelites.estimar(y, macro)
     assert eq["regressores"] == ("pib", "selic")
     assert eq["beta"] == pytest.approx([2, 3, -1.5], abs=0.02)
     assert eq["r2"] > 0.99 and eq["erro_padrao"] < 0.02
+    assert (eq["pvalor"][1:] < 1e-6).all() and eq["n"] == 99  # a defasagem consome uma observação
+    assert all(len([r for r in c if r != "lag"]) <= 2 for c in satelites.candidatos())
+    linha = satelites.linha("x", "nivel", eq)
+    assert {"n", "r2", "coef1_p", "coef2_p", "constante_p"} <= set(linha)
+
+
+def test_satelite_projeta_com_defasagem():
+    qs = pd.period_range("2020Q1", periods=6, freq="Q")
+    macro = pd.DataFrame(1.0, index=qs, columns=satelites.MACRO)
+    eq = {"regressores": ("pib", "lag"), "beta": np.array([1.0, 2.0, 0.5])}
+    out = satelites.projetar(eq, macro, 10.0, qs[-1], qs[4])
+    assert out.tolist() == [1 + 2 + 5, 1 + 2 + 0.5 * 8]
+
+
+def sintetica_mensal(inicio="2000-01-01", fim="2026-11-01", freq="MS", seed=0, base_=5.0):
+    rng = np.random.default_rng(seed)
+    idx = pd.date_range(inicio, fim, freq=freq)
+    return pd.Series(base_ + rng.normal(scale=0.3, size=len(idx)).cumsum() * 0.1, index=idx)
+
+
+def test_base_e_exatamente_o_focus():
+    from dadosmercadoestr.catalog import Indicator
+
+    def ind(id_, fonte, freq, un, agg):
+        return Indicator(id_, id_, "BRA", fonte, "1", freq, un, "nivel", True, "ok",
+                         agregacao_anual=agg, adverso="alta")
+
+    cat = [
+        ind("ipca", "sgs", "M", "% a.m.", "composta"),
+        ind("pib_real_aa", "sidra", "Q", "%", "media"),
+        ind("selic_meta", "sgs", "D", "% a.a.", "fim"),
+        ind("ptax", "sgs", "D", "R$/US$", "fim"),
+        ind("primario_pib_sup", "sgs", "M", "% PIB", "fim"),
+        ind("dbgg_pib", "sgs", "M", "% PIB", "fim"),
+        ind("balanca_comercial", "sgs", "M", "US$", "soma"),
+        ind("desemprego", "sgs", "M", "%", "media"),
+    ]
+    series = {
+        "ipca": sintetica_mensal(seed=1, base_=0.4).clip(lower=0.05),
+        "pib_real_aa": sintetica_mensal(fim="2026-07-01", freq="QS", seed=2, base_=2.0),
+        "selic_meta": sintetica_mensal(fim="2026-12-18", freq="B", seed=3, base_=10.0),
+        "ptax": sintetica_mensal(fim="2026-12-18", freq="B", seed=4, base_=4.0),
+        "primario_pib_sup": sintetica_mensal(seed=5, base_=0.0),
+        "dbgg_pib": sintetica_mensal(seed=6, base_=70.0),
+        "balanca_comercial": sintetica_mensal(seed=7, base_=5e9),
+        "desemprego": sintetica_mensal(seed=8, base_=9.0),
+    }
+    medianas = {  # id -> (prefixo, escala, [a0..a3])
+        "ipca": ("focus_ipca", 1, [5.2, 4.1, 3.9, 3.5]),
+        "pib_real_aa": ("focus_pib", 1, [1.7, 1.6, 1.9, 2.0]),
+        "selic_meta": ("focus_selic", 1, [13.75, 12.5, 10.75, 10.0]),
+        "ptax": ("focus_cambio", 1, [5.68, 5.55, 5.6, 5.61]),
+        "primario_pib_sup": ("focus_primario", 1, [-0.5, -0.2, -0.15, 0.0001]),
+        "dbgg_pib": ("focus_dbgg", 1, [83.7, 88.0541, 91.8919, 94.1271]),
+        "balanca_comercial": ("focus_balanca", 1e9, [82.5, 82.5, 83.43, 88.86]),
+    }
+    for _, (prefixo, _e, vals) in medianas.items():
+        for h, v in enumerate(vals):
+            series[f"{prefixo}_a{h}"] = pd.Series([v], index=pd.DatetimeIndex(["2026-12-18"]))
+
+    cen = base.construir(cat, series)
+    for key, (_, escala, vals) in medianas.items():
+        esperado = vals[1:]
+        obtido = cen.valores.loc[key].to_numpy() / escala
+        assert np.abs(obtido - esperado).max() < 0.001, key
+        assert cen.origem[key] == "focus"
+        assert cen.corrente[key] / escala == pytest.approx(vals[0])
+    assert cen.origem["desemprego"] == "satelite"
+    assert cen.valores.loc["desemprego"].notna().all()
+    assert list(cen.satelites["indicador"]) == ["desemprego"]
+
+
+def test_macro_trimestral_fecha_nos_anos_do_focus():
+    series = {
+        "ipca": sintetica_mensal(seed=1, base_=0.4).clip(lower=0.05),
+        "pib_real_aa": sintetica_mensal(fim="2026-07-01", freq="QS", seed=2, base_=2.0),
+        "selic_meta": sintetica_mensal(fim="2026-12-18", freq="B", seed=3, base_=10.0),
+        "ptax": sintetica_mensal(fim="2026-12-18", freq="B", seed=4, base_=4.0),
+    }
+    anos = [2026, 2027, 2028, 2029]
+    cam = {
+        "ipca": pd.Series([5.2, 4.1, 3.9, 3.5], index=anos),
+        "pib_real_aa": pd.Series([1.7, 1.6, 1.9, 2.0], index=anos),
+        "selic_meta": pd.Series([13.75, 12.5, 10.75, 10.0], index=anos),
+        "ptax": pd.Series([5.68, 5.55, 5.6, 5.61], index=anos),
+    }
+    m = base.macro_trimestral(series, cam, 2026, base.ANOS)
+    assert not m.loc["2000Q2":].isna().any().any()
+    for a in anos:
+        ano = m[m.index.year == a]
+        assert ano["pib"].mean() == pytest.approx(cam["pib_real_aa"][a])
+        assert ((1 + ano["ipca"] / 100).prod() - 1) * 100 == pytest.approx(cam["ipca"][a])
+        assert ano["selic"].iloc[-1] == pytest.approx(cam["selic_meta"][a])
+        if a > 2026:  # variação do câmbio no ano = Focus(t) / Focus(t-1)
+            assert ano["cambio"].sum() == pytest.approx(
+                100 * np.log(cam["ptax"][a] / cam["ptax"][a - 1])
+            )
 
 
 def test_catalogo_define_agregacao_para_todo_icaap():

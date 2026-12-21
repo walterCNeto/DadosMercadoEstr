@@ -1,7 +1,8 @@
 """Choques por episódio histórico e escolha do cenário de estresse.
 
-Choque no ano k do episódio = valor agregado do k-ésimo bloco de 12 meses menos
-a média dos 3 blocos anteriores ao episódio (em log para séries de nível).
+Choque no ano k do episódio = valor agregado do k-ésimo bloco de 12 meses menos o
+valor em t0 (início da janela), em diferença ou em log; a trava de adversidade
+mantém, a cada ano, o choque mais adverso já atingido.
 """
 
 from dataclasses import dataclass
@@ -45,24 +46,46 @@ def carregar_episodios(path: Path | None = None) -> list[Episodio]:
     return out
 
 
-def choque(s: pd.Series, como: str, freq: str, tipo: str, ep: Episodio):
-    """(choques dos 3 anos, nº de blocos pré-episódio usados na tendência).
+def ancora(s: pd.Series, como: str, freq: str, tipo: str, ep: Episodio) -> np.ndarray:
+    """Choque acumulado no fim de cada ano do episódio, sobre o valor em t0.
 
-    Blocos incompletos viram NaN; a tendência usa os blocos pré disponíveis.
+    t0 = bloco de 12 meses imediatamente anterior ao início da janela (para `fim`,
+    a última observação antes dela). Diferença para taxas, pp e spreads; log para
+    níveis. Bloco incompleto vira NaN; sem tendência pré-episódio.
     """
 
     def bloco(k):
         return dados.agregar(s, como, freq, ep.inicio + pd.DateOffset(years=k))
 
-    pre = np.array([bloco(k) for k in range(-N_ANOS, 0)])
+    t0 = bloco(-1)
     durante = np.array([bloco(k) for k in range(N_ANOS)])
     if tipo == "log":
-        pre = np.log(np.where(pre > 0, pre, np.nan))
+        t0 = np.log(t0) if t0 > 0 else np.nan
         durante = np.log(np.where(durante > 0, durante, np.nan))
-    validos = pre[~np.isnan(pre)]
-    if not len(validos):
-        return np.full(N_ANOS, np.nan), 0
-    return durante - validos.mean(), len(validos)
+    return durante - t0
+
+
+def travar(choques: np.ndarray, adverso: str) -> np.ndarray:
+    """Trava de adversidade: em cada ano, o choque mais adverso já atingido.
+
+    Parte de 0 (t0), então nunca fica do lado favorável. Ano sem dado fica NaN.
+    """
+    if adverso not in ("alta", "baixa"):
+        raise ValueError(f"adverso inválido: {adverso!r}")
+    pior, saida = 0.0, []
+    for c in np.asarray(choques, float):
+        if np.isnan(c):
+            saida.append(np.nan)
+            continue
+        pior = max(pior, c) if adverso == "alta" else min(pior, c)
+        saida.append(pior)
+    return np.array(saida)
+
+
+def choque(s, como, freq, tipo, ep, adverso: str | None = None, trava: bool = True):
+    """Choque acumulado dos 3 anos; com `trava` (e `adverso`), o mais adverso até o ano."""
+    ch = ancora(s, como, freq, tipo, ep)
+    return travar(ch, adverso) if trava and adverso else ch
 
 
 def aplicar(base: np.ndarray, choques: np.ndarray, tipo: str, severidade: float = 1.0):
@@ -70,22 +93,29 @@ def aplicar(base: np.ndarray, choques: np.ndarray, tipo: str, severidade: float 
     return base * np.exp(choques) if tipo == "log" else base + choques
 
 
+def choque_cds(embi_pb) -> np.ndarray:
+    """CDS (em %) recebe o choque do EMBI do episódio (p.b.) dividido por 100."""
+    return np.asarray(embi_pb, float) / 100
+
+
 def pib_acumulado(caminho: np.ndarray) -> float:
     """Variação acumulada em %; NaN se faltar algum ano."""
     return float((np.prod(1 + np.asarray(caminho, float) / 100) - 1) * 100)
 
 
-def avaliar_ancora(pib: pd.Series, base_pib, episodios, severidade: float = 1.0) -> pd.DataFrame:
+def avaliar_ancora(
+    pib: pd.Series, base_pib, episodios, severidade: float = 1.0, adverso: str = "baixa",
+    trava: bool = True,
+) -> pd.DataFrame:
     """PIB acumulado em 3 anos, sobre a base, para cada episódio."""
     linhas = []
     for ep in episodios:
-        ch, n_pre = choque(pib, "media", "Q", "diff", ep)
+        ch = choque(pib, "media", "Q", "diff", ep, adverso, trava)
         linhas.append(
             {
                 "episodio": ep.id,
                 "pib_acum_estresse": pib_acumulado(aplicar(base_pib, ch, "diff", severidade)),
                 "choque_acum_pp": float(np.sum(severidade * ch)),
-                "anos_pre": n_pre,
             }
         )
     return pd.DataFrame(linhas).set_index("episodio")

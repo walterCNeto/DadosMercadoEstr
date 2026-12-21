@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+import pytest
 from typer.testing import CliRunner
 
 from dadosmercadoestr.catalog import Indicator
@@ -7,9 +8,9 @@ from dadosmercadoestr.cenarios import base, estresse, saida
 from dadosmercadoestr.cli import app
 
 
-def indicador(id_, freq="M"):
-    return Indicator(id_, id_.upper(), "BRA", "sgs", "1", freq, "%", "nivel", True, "ok",
-                     agregacao_anual="media")
+def indicador(id_, freq="M", adverso="baixa", unidade="%", agg="media"):
+    return Indicator(id_, id_.upper(), "BRA", "sgs", "1", freq, unidade, "nivel", True, "ok",
+                     agregacao_anual=agg, adverso=adverso)
 
 
 def serie(inicio, freq="MS", valor=2.0):
@@ -46,3 +47,66 @@ def test_cli_lista_episodios():
     out = CliRunner().invoke(app, ["cenarios", "listar-episodios"])
     assert out.exit_code == 0
     assert "recessao_2014" in out.output
+
+
+def _cenario(ids, valores):
+    return base.Base(
+        pd.DataFrame(valores, index=ids, columns=list(base.ANOS)),
+        {i: "x" for i in ids}, {i: "" for i in ids},
+        pd.DataFrame(), pd.Timestamp("2026-12-11"), pd.Series(dtype=float),
+    )
+
+
+def test_cds_recebe_choque_do_embi_em_pb_sobre_100_com_trava():
+    cat = [
+        indicador("pib_real_aa", "Q"),
+        indicador("embi_br", adverso="alta", unidade="pontos-base"),
+        indicador("cds_5a", adverso="alta"),
+    ]
+    idx = pd.date_range("2009-01-01", "2012-12-01", freq="MS")
+    por_ano = {2009: 200, 2010: 300, 2011: 250, 2012: 400}  # Δ: +100, +50, +200
+    embi = pd.Series([por_ano[d.year] for d in idx], index=idx, dtype=float)
+    pib = pd.Series(2.0, index=pd.date_range("2009-01-01", "2012-10-01", freq="QS"))
+    series = {"pib_real_aa": pib, "embi_br": embi, "cds_5a": pd.Series(3.0, index=idx)}
+    cen = _cenario(["pib_real_aa", "embi_br", "cds_5a"],
+                   [[1.0] * 3, [228.0] * 3, [3.0] * 3])
+    ep = estresse.Episodio("e", "E", pd.Timestamp("2010-01-01"), pd.Timestamp("2012-12-01"))
+    tabela, _, _ = saida.montar(cat, series, cen, [ep])
+    t = tabela.set_index("indicador")
+    # trava: Δ EMBI = 100, 100 (não volta a 50), 200
+    assert [t.at["embi_br", f"{a}_estresse"] for a in base.ANOS] == [328.0, 328.0, 428.0]
+    assert [t.at["cds_5a", f"{a}_estresse"] for a in base.ANOS] == pytest.approx([4.0, 4.0, 5.0])
+    assert t.at["cds_5a", "sinalizacao"] == ""
+    # sem trava o recuo de 2011 aparece, e sem premissa conservadora o cds acompanha
+    tabela, _, _ = saida.montar(cat, series, cen, [ep], trava=False)
+    t = tabela.set_index("indicador")
+    assert [t.at["cds_5a", f"{a}_estresse"] for a in base.ANOS] == pytest.approx([4.0, 3.5, 5.0])
+
+
+def test_trava_evita_lado_favoravel_e_desligada_sinaliza():
+    cat = [indicador("pib_real_aa", "Q"), indicador("desemprego", adverso="alta")]
+    idx = pd.date_range("2009-01-01", "2012-12-01", freq="MS")
+    # desemprego cai no 1º ano do episódio (favorável) e sobe depois
+    por_ano = {2009: 8, 2010: 6, 2011: 9, 2012: 12}
+    desemp = pd.Series([por_ano[d.year] for d in idx], index=idx, dtype=float)
+    pib = pd.Series(2.0, index=pd.date_range("2009-01-01", "2012-10-01", freq="QS"))
+    series = {"pib_real_aa": pib, "desemprego": desemp}
+    cen = _cenario(["pib_real_aa", "desemprego"], [[1.0] * 3, [7.0] * 3])
+    ep = estresse.Episodio("e", "E", pd.Timestamp("2010-01-01"), pd.Timestamp("2012-12-01"))
+    tabela, _, _ = saida.montar(cat, series, cen, [ep])
+    assert saida.lado_favoravel(tabela).empty
+    t = tabela.set_index("indicador")
+    assert [t.at["desemprego", f"{a}_estresse"] for a in base.ANOS] == [7.0, 8.0, 11.0]
+    tabela, _, _ = saida.montar(cat, series, cen, [ep], trava=False)
+    fav = saida.lado_favoravel(tabela)
+    assert fav["indicador"].tolist() == ["desemprego"] and fav["anos"].tolist() == ["2027"]
+
+
+def test_catalogo_exige_adverso_nos_icaap():
+    from dadosmercadoestr import catalog
+
+    assert all(i.adverso in ("alta", "baixa") for i in catalog.load() if i.icaap)
+    entradas = catalog.load_raw()
+    ruim = next(e for e in entradas if e.get("icaap"))
+    ruim = {**ruim, "adverso": ""}
+    assert any("adverso" in m for m in catalog.validate([ruim]))
