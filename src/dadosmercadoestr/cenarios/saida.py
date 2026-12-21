@@ -4,16 +4,12 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
-import matplotlib
 import numpy as np
 import pandas as pd
 
 from .. import catalog, config
 from .. import derived
 from . import base, dados, estresse, satelites
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
 
 COLUNAS_VALOR = [f"{a}_{c}" for a in base.ANOS for c in ("base", "estresse")]
 COLUNAS_TELA = ["indicador", *COLUNAS_VALOR]
@@ -40,6 +36,13 @@ class Resultado:
     justificativa: str = ""
     spread_divida: float = np.nan
     estresse: "Estresse | None" = None
+    metadados: "pd.DataFrame | None" = None  # campo, valor (aba `metadados`)
+    historico: "pd.DataFrame | None" = None  # id × ano das séries da figura
+    estresses: dict = field(default_factory=dict)  # id do episódio -> Estresse
+    data_focus: "pd.Timestamp | None" = None
+    vintage: object = None
+    severidade: float = 1.0
+    trava: bool = True
 
 
 @dataclass
@@ -417,6 +420,11 @@ def gravar_xlsx(caminho: Path, tabela, metadados, equacoes, sensib=None) -> None
 
 def figura(caminho: Path, tabela, historico: pd.DataFrame, titulo: str) -> None:
     """`historico`: id × ano, terminando no ano corrente (estimado)."""
+    import matplotlib  # só aqui: o núcleo (app) não depende de matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
     linhas = tabela.set_index("indicador")
     fig, eixos = plt.subplots(4, 2, figsize=(10, 12), sharex=True)
     for ax, (key, rotulo) in zip(eixos.flat, FIGURA):
@@ -444,46 +452,21 @@ def figura(caminho: Path, tabela, historico: pd.DataFrame, titulo: str) -> None:
 
 def gerar(severidade: float = 1.0, episodio: str | None = None, pasta: Path | None = None,
           trava: bool = True) -> Resultado:
+    """CLI: lê o store, calcula (núcleo puro) e grava xlsx, csv, satélites e figura."""
+    from . import nucleo
+
     pasta = pasta or pasta_saida()
     catalogo = catalog.load()
-    por_id = {i.id: i for i in catalogo}
     series, vintage = dados.carregar(base.ids_necessarios(catalogo))
-    cen = base.construir(catalogo, series)
-
-    cfg = estresse.carregar_config()
-    episodios = estresse.carregar_episodios()
-    escolhido = episodio or cfg["episodio_icaap"]
-    por_ep = {e.id: e for e in episodios}
-    if escolhido not in por_ep:
-        raise ValueError(f"episódio desconhecido: {escolhido} (opções: {', '.join(por_ep)})")
-    ep = por_ep[escolhido]
-    origem = ("informado por --episodio (sobrepõe cenarios/config.yaml)" if episodio
-              else "cenarios/config.yaml: episodio_icaap")
-    justificativa = str(cfg.get("justificativa", "")).strip() if not episodio else \
-        "episódio informado na linha de comando; ver justificativa do config.yaml para o padrão"
-
-    estresses = {e.id: estressar(catalogo, series, cen, e, severidade, trava) for e in episodios}
-    tabela = tabela_icaap(catalogo, series, cen, estresses[ep.id])
-    sensib = sensibilidade(cen, estresses, episodios, ep.id)
-
-    corrente = base.ANOS[0] - 1
-    historico = pd.DataFrame(
-        {
-            key: dados.anual(series[key], por_id[key].agregacao_anual,
-                             por_id[key].frequencia, range(2019, corrente))
-            for key, _ in FIGURA
-        }
-    ).T
-    historico[corrente] = cen.corrente.loc[historico.index]
+    res = nucleo.gerar_de_series(series, vintage, episodio, severidade, trava, catalogo=catalogo)
 
     pasta.mkdir(parents=True, exist_ok=True)
     stem = pasta / f"cenarios_{date.today():%Y%m%d}"
     xlsx, csv, png = (stem.with_suffix(x) for x in (".xlsx", ".csv", ".png"))
-    meta = _metadados(cen, vintage, ep, severidade, origem, justificativa, trava, estresses[ep.id])
-    gravar_xlsx(xlsx, tabela, meta, cen.satelites, sensib)
-    tabela.to_csv(csv, index=False, encoding="utf-8-sig", float_format="%.3f", na_rep="NaN")
-    sat = satelites.salvar(cen.satelites, pasta)
-    figura(png, tabela, historico, f"Base e estresse ({ep.nome}, severidade {severidade:g}"
-           f"{'' if trava else ', sem trava'})")
-    return Resultado(tabela, ep, sensib, [xlsx, csv, sat, png], cen.satelites, justificativa,
-                     cen.spread_divida, estresses[ep.id])
+    gravar_xlsx(xlsx, res.tabela, res.metadados, res.equacoes, res.sensibilidade)
+    res.tabela.to_csv(csv, index=False, encoding="utf-8-sig", float_format="%.3f", na_rep="NaN")
+    sat = satelites.salvar(res.equacoes, pasta)
+    figura(png, res.tabela, res.historico, f"Base e estresse ({res.episodio.nome}, severidade "
+           f"{severidade:g}{'' if trava else ', sem trava'})")
+    res.arquivos = [xlsx, csv, sat, png]
+    return res

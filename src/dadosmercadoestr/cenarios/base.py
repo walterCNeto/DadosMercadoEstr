@@ -164,14 +164,16 @@ def encadear(nivel0: float, pib, ipca) -> np.ndarray:
     return nivel0 * np.cumprod(cresc)
 
 
-def _satelite(ind, s, macro_q, tipo, anos, corrente, eq=None):
+def _satelite(ind, s, macro_q, tipo, anos, corrente, eq=None, nivel=None):
     """(caminho anual de `corrente` e `anos`, equação, nota, trimestral) ou (None, None, nota, None).
 
     Sem `eq`, estima (respeitando `ind.sinais_esperados`); com `eq` (estresse), reprojeta a mesma
     equação sobre outro `macro_q`. `trimestral`: realizado até o último trimestre + projeção.
+    `nivel`: a série trimestral realizada, se já calculada (não muda entre base e estresses).
     """
     como = ind.agregacao_anual
-    nivel = dados.trimestral(s, como, ind.frequencia, INICIO_AMOSTRA, anos[-1])
+    if nivel is None:
+        nivel = dados.trimestral(s, como, ind.frequencia, INICIO_AMOSTRA, anos[-1])
     log = tipo == "log"
     dep = 100 * np.log(nivel).diff() if log else nivel
     eq = eq or satelites.estimar(dep, macro_q, ind.sinais_esperados)
@@ -243,12 +245,13 @@ def construir(catalogo, series: dict, anos=ANOS) -> Base:
 
         tipo = forma_choque(ind, s)
         origem[key] = "satelite"
-        caminho, eq, nota[key], q = _satelite(ind, s, macro_q, tipo, anos, corrente)
+        nivel = dados.trimestral(s, ind.agregacao_anual, ind.frequencia, INICIO_AMOSTRA, anos[-1])
+        caminho, eq, nota[key], q = _satelite(ind, s, macro_q, tipo, anos, corrente, nivel=nivel)
         if eq is None:
             caminhos[key] = pd.Series(np.nan, index=anos_ext)
             continue
         caminhos[key] = caminho
-        eqs[key] = {"ind": ind, "tipo": tipo, "eq": eq}
+        eqs[key] = {"ind": ind, "tipo": tipo, "eq": eq, "nivel": nivel}
         equacoes.append(satelites.linha(
             key, "var_log_pct" if tipo == "log" else "nivel", eq, ind.sinais_esperados))
         if key == DESEMPREGO:
@@ -325,7 +328,8 @@ def reprojetar_satelite(cen: Base, key: str, macro_q: pd.DataFrame, anos=ANOS):
     """(caminho anual em `anos`, trimestral) do satélite `key` da base, mesma equação em `macro_q`."""
     e = cen.eqs[key]
     caminho, _, _, q = _satelite(
-        e["ind"], cen.series[key], macro_q, e["tipo"], anos, anos[0] - 1, eq=e["eq"]
+        e["ind"], cen.series[key], macro_q, e["tipo"], anos, anos[0] - 1, eq=e["eq"],
+        nivel=e.get("nivel"),
     )
     return caminho.loc[list(anos)].to_numpy(float), q
 

@@ -6,7 +6,6 @@ import numpy as np
 import pandas as pd
 
 from .. import config
-from ..store import Store
 
 # tolerância para considerar que uma série diária cobre o início/fim do bloco
 FOLGA_DIARIA = pd.Timedelta(days=15)
@@ -14,6 +13,8 @@ FOLGA_DIARIA = pd.Timedelta(days=15)
 
 def carregar(ids, db_path: Path | None = None, export_dir: Path | None = None):
     """(séries {id: Series indexada por data}, maior vintage_ts usada)."""
+    from ..store import Store  # duckdb só aqui: o núcleo puro (app) não o usa
+
     export_dir = export_dir or config.export_dir()
     series, vintage = {}, None
     with Store(db_path or config.db_path()) as store:
