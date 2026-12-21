@@ -122,8 +122,8 @@ def figura(tabela: pd.DataFrame, historico: pd.DataFrame, rotulos: dict) -> go.F
     fig.update_layout(hovermode="x")
     fig.update_xaxes(dtick=1)
     comum.titulos_no_painel(fig)
-    fig.update_layout(legend=dict(orientation="h", x=0, xanchor="left", y=1.0, yanchor="bottom"),
-                      margin=dict(t=70))
+    comum.legenda_no_rodape(fig, 70)
+    fig.layout.margin.t = 40  # só os títulos dos painéis
     return fig
 
 

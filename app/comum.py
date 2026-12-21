@@ -252,6 +252,95 @@ def titulos_no_painel(fig, y: float = 1.08, tamanho: int = 12):
     return fig
 
 
+def legenda_no_rodape(fig, margem_b: int = 70):
+    """Legenda horizontal no rodapé do contêiner (fora da área de plot, dos títulos e dos ticks)."""
+    fig.update_layout(legend=dict(orientation="h", yref="container", y=0.0, yanchor="bottom",
+                                  x=0.5, xanchor="center"))
+    fig.layout.margin.b = max(margem_b, 60)
+    return fig
+
+
+def _interseca(a: tuple, b: tuple) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def caixas_px(fig, largura: int = 1200) -> dict[str, tuple]:
+    """Caixas (x0, y0, x1, y1) em px, com y crescendo para baixo, de títulos de painel, legenda e ticks do
+    eixo x inferior. Estimativa (largura de texto ≈ 0,55·fonte por caractere), suficiente para detectar
+    colisões grosseiras. Exige `height` e `margin` explícitos (como em `layout_plotly`)."""
+    lay = fig.layout
+    H = lay.height
+    assert H, "figura sem height explícito"
+    m = lay.margin
+    ml, mr, mt, mb = (v if v is not None else d for v, d in ((m.l, 80), (m.r, 80), (m.t, 100), (m.b, 80)))
+    pw, ph = largura - ml - mr, H - mt - mb
+    fonte = lay.font.size or 12
+
+    def dom(eixo):
+        return eixo.domain or (0, 1)
+
+    xs = {k: v for k, v in lay.to_plotly_json().items() if k.startswith("xaxis")}
+    caixas = {}
+    for n, ann in enumerate((a for a in lay.annotations if a.text), start=1):
+        sufixo = ann.xref.split()[0][1:] if ann.xref and ann.xref.endswith("domain") else str(n if n > 1 else "")
+        xa, ya = lay[f"xaxis{sufixo}"], lay[f"yaxis{sufixo}"]
+        (x0, x1), (y0, y1) = dom(xa), dom(ya)
+        tam = (ann.font.size if ann.font and ann.font.size else fonte)
+        ypap = y0 + (ann.y if ann.y is not None else 1) * (y1 - y0)
+        base = mt + (1 - ypap) * ph
+        xi = ml + (x0 + (ann.x or 0) * (x1 - x0)) * pw
+        caixas[f"titulo{n}"] = (xi, base - tam * 1.2, xi + len(ann.text) * tam * 0.55, base)
+    if xs:
+        base_plot = H - mb
+        caixas["ticks"] = (ml, base_plot, ml + pw, base_plot + 25)
+    leg = lay.legend
+    nomes = [t.name for t in fig.data if t.showlegend is not False and t.name]
+    if nomes:
+        larg = sum(len(s) * fonte * 0.55 + 40 for s in nomes) + 10
+        alt = fonte * 1.2 + 14
+        y = leg.y if leg.y is not None else 0
+        if leg.yref == "container":
+            ytop = H * (1 - y)
+        else:
+            ytop = mt + (1 - y) * ph
+        ancora = leg.yanchor or ("top" if y >= 2 / 3 else "middle" if y >= 1 / 3 else "bottom")
+        ytop -= {"bottom": alt, "middle": alt / 2, "top": 0}[ancora]
+        xc = (leg.x if leg.x is not None else 1.02)
+        xpx = (xc * largura if leg.xref == "container" else ml + xc * pw)
+        xl = xpx - {"center": larg / 2, "right": larg, "left": 0, "auto": 0}[leg.xanchor or "left"]
+        caixas["legenda"] = (xl, ytop, xl + larg, ytop + alt)
+    return caixas
+
+
+def verifica_geometria(fig, largura: int = 1200) -> dict[str, tuple]:
+    """Falha (AssertionError) se títulos, legenda ou ticks se sobrepõem, se algum título sai da figura ou
+    invade o domain do painel de cima. Devolve as caixas para diagnóstico."""
+    caixas = caixas_px(fig, largura)
+    nomes = list(caixas)
+    for i, a in enumerate(nomes):
+        for b in nomes[i + 1:]:
+            assert not _interseca(caixas[a], caixas[b]), f"{a} {tuple(round(v) for v in caixas[a])} × {b} {tuple(round(v) for v in caixas[b])}"
+    lay = fig.layout
+    H = lay.height
+    m = lay.margin
+    mt, mb = (m.t if m.t is not None else 100), (m.b if m.b is not None else 80)
+    ph = H - mt - mb
+    for nome, (x0, y0, x1, y1) in caixas.items():
+        assert y0 >= 0 and y1 <= H, f"{nome} fora da figura (y {y0:.0f}–{y1:.0f}, altura {H})"
+    # nenhum título pode invadir o domain de qualquer painel (o seu fica logo acima dele)
+    for nome, (tx0, ty0, tx1, ty1) in ((k, v) for k, v in caixas.items() if k.startswith("titulo")):
+        for chave, eixo in lay.to_plotly_json().items():
+            if not chave.startswith("yaxis"):
+                continue
+            sufixo = chave[5:]
+            (y0, y1), (x0, x1) = eixo["domain"], lay[f"xaxis{sufixo}"].domain
+            ml = m.l if m.l is not None else 80
+            pw = largura - ml - (m.r if m.r is not None else 80)
+            painel = (ml + x0 * pw, mt + (1 - y1) * ph, ml + x1 * pw, mt + (1 - y0) * ph)
+            assert not _interseca((tx0, ty0, tx1, ty1), painel), f"{nome} invade o domain de yaxis{sufixo}"
+    return caixas
+
+
 def layout_plotly(fig, altura: int = 420):
     """Visual sóbrio: fundo branco, grade cinza clara, números pt-BR (formato do eixo y: `eixo_ind`)."""
     fig.update_layout(

@@ -264,3 +264,4 @@ def test_titulos_de_paineis_ancorados_no_proprio_dominio(com_dados, pagina, monk
             assert (a.x, a.y) == (0, 1.08) and a.xanchor == "left"
         refs = {(a.xref, a.yref) for a in anns}
         assert len(refs) == len(anns)  # um painel por título, sem sobreposição
+        comum.verifica_geometria(fig)  # caixas em px: títulos × legenda × ticks × domains
