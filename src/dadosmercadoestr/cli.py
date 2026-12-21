@@ -164,7 +164,7 @@ def gerar_cenarios(
         index=False, float_format="%.3f", na_rep="NaN"))
     typer.echo("\nsatelites.csv:")
     typer.echo(saida.resumo_satelites(res.equacoes).to_string(index=False, float_format="%.3f"))
-    typer.echo(f"\njuro implícito da DBGG = Selic média − s; s = {res.spread_divida:.3f} p.p.")
+    typer.echo(f"\njuro implícito da DBGG = Selic média - s; s = {res.spread_divida:.3f} p.p.")
     typer.echo("satélites com R² < 0,30 (estresse por replay): " + (
         ", ".join(f"{k} ({r:.2f})" for k, r in res.estresse.por_replay) or "nenhum"))
     for caminho in res.arquivos:
