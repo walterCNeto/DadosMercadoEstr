@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
+from scipy.optimize import minimize_scalar
 
 from .. import derived
 from . import dados, satelites
@@ -31,6 +32,8 @@ ANCORAS = ("pib_real_aa", "selic_meta", "ipca", "ptax")
 PIB_NOMINAL = "pib_nominal_12m"
 RS_SUP = "primario_rs_sup"
 PIB_PCT_SUP = "primario_pib_sup"
+DBGG = "dbgg_pib"
+DESEMPREGO = satelites.DESEMPREGO
 
 
 @dataclass
@@ -45,6 +48,7 @@ class Base:
     macro_q: pd.DataFrame | None = None  # regressores macro trimestrais da base
     series: dict | None = None  # séries do store (para refazer o macro no estresse)
     eqs: dict = field(default_factory=dict)  # id -> {"tipo": diff|log, "eq": equação, "ind": Indicator}
+    spread_divida: float = np.nan  # s: juro implícito da DBGG = Selic média − s (p.p.)
 
 
 def forma_choque(ind, serie: pd.Series) -> str:
@@ -161,17 +165,18 @@ def encadear(nivel0: float, pib, ipca) -> np.ndarray:
 
 
 def _satelite(ind, s, macro_q, tipo, anos, corrente, eq=None):
-    """(caminho anual de `corrente` e `anos`, equação, nota) ou (None, None, nota).
+    """(caminho anual de `corrente` e `anos`, equação, nota, trimestral) ou (None, None, nota, None).
 
-    Sem `eq`, estima; com `eq` (estresse), reprojeta a mesma equação sobre outro `macro_q`.
+    Sem `eq`, estima (respeitando `ind.sinais_esperados`); com `eq` (estresse), reprojeta a mesma
+    equação sobre outro `macro_q`. `trimestral`: realizado até o último trimestre + projeção.
     """
     como = ind.agregacao_anual
     nivel = dados.trimestral(s, como, ind.frequencia, INICIO_AMOSTRA, anos[-1])
     log = tipo == "log"
     dep = 100 * np.log(nivel).diff() if log else nivel
-    eq = eq or satelites.estimar(dep, macro_q)
+    eq = eq or satelites.estimar(dep, macro_q, ind.sinais_esperados)
     if eq is None:
-        return None, None, "amostra insuficiente para a equação satélite"
+        return None, None, "sem equação satélite: amostra insuficiente ou todas violam o sinal esperado", None
     ultimo_q = nivel.dropna().index[-1]
     desde, ate = ultimo_q + 1, pd.Period(f"{anos[-1]}Q4")
     proj = satelites.projetar(eq, macro_q, float(dep[ultimo_q]), ate, desde)
@@ -184,7 +189,9 @@ def _satelite(ind, s, macro_q, tipo, anos, corrente, eq=None):
         f"satélite trimestral em {' + '.join(eq['regressores'])} (R² {eq['r2']:.2f}, "
         f"n={eq['n']}); projetado de {desde} a {ate}, anualizado por {como}"
     )
-    return caminho, eq, nota
+    if ind.sinais_esperados:
+        nota += f"; sinais esperados respeitados ({eq.get('descartadas', 0)} equações descartadas)"
+    return caminho, eq, nota, completo
 
 
 def construir(catalogo, series: dict, anos=ANOS) -> Base:
@@ -212,7 +219,9 @@ def construir(catalogo, series: dict, anos=ANOS) -> Base:
     macro_q = macro_trimestral(series, caminhos, corrente, anos)
 
     equacoes, eqs = [], {}
-    for ind in icaap:
+    # 2º estágio (inadimplência) usa o desemprego projetado: estima o desemprego antes
+    segundo = lambda i: DESEMPREGO in i.sinais_esperados and i.id != DESEMPREGO  # noqa: E731
+    for ind in sorted(icaap, key=segundo):
         key = ind.id
         if key in caminhos or ind.derivada:
             continue
@@ -234,13 +243,16 @@ def construir(catalogo, series: dict, anos=ANOS) -> Base:
 
         tipo = forma_choque(ind, s)
         origem[key] = "satelite"
-        caminho, eq, nota[key] = _satelite(ind, s, macro_q, tipo, anos, corrente)
+        caminho, eq, nota[key], q = _satelite(ind, s, macro_q, tipo, anos, corrente)
         if eq is None:
             caminhos[key] = pd.Series(np.nan, index=anos_ext)
             continue
         caminhos[key] = caminho
         eqs[key] = {"ind": ind, "tipo": tipo, "eq": eq}
-        equacoes.append(satelites.linha(key, "var_log_pct" if tipo == "log" else "nivel", eq))
+        equacoes.append(satelites.linha(
+            key, "var_log_pct" if tipo == "log" else "nivel", eq, ind.sinais_esperados))
+        if key == DESEMPREGO:
+            macro_q[DESEMPREGO] = q.reindex(macro_q.index)
 
     # média anual do câmbio: média entre os fechamentos esperados de t-1 e t
     if "ptax_media_mensal" in by_id:
@@ -283,8 +295,10 @@ def construir(catalogo, series: dict, anos=ANOS) -> Base:
         columns=list(anos),
     )
     ponte = pd.Series({i.id: caminhos[i.id].loc[corrente] for i in icaap}, dtype=float)
-    return Base(valores, origem, nota, pd.DataFrame(equacoes), max(datas), ponte, pn,
-                macro_q, series, eqs)
+    cen = Base(valores, origem, nota, pd.DataFrame(equacoes), max(datas), ponte, pn,
+               macro_q, series, eqs)
+    cen.spread_divida = calibrar_spread_base(cen, anos)
+    return cen
 
 
 def series_anual_ptax(series, by_id, ano) -> pd.Series:
@@ -307,18 +321,28 @@ def macro_estresse(cen: Base, caminhos: dict, anos=ANOS) -> pd.DataFrame:
     return macro_trimestral(cen.series, ext, corrente, anos)
 
 
-def reprojetar_satelites(cen: Base, macro_q: pd.DataFrame, ignorar=(), anos=ANOS) -> dict:
-    """id -> caminho anual (`anos`) de cada satélite da base, com a mesma equação em `macro_q`."""
-    corrente = anos[0] - 1
-    saida = {}
-    for key, e in cen.eqs.items():
-        if key in ignorar:
-            continue
-        caminho, _, _ = _satelite(
-            e["ind"], cen.series[key], macro_q, e["tipo"], anos, corrente, eq=e["eq"]
-        )
-        saida[key] = caminho.loc[list(anos)].to_numpy(float)
-    return saida
+def reprojetar_satelite(cen: Base, key: str, macro_q: pd.DataFrame, anos=ANOS):
+    """(caminho anual em `anos`, trimestral) do satélite `key` da base, mesma equação em `macro_q`."""
+    e = cen.eqs[key]
+    caminho, _, _, q = _satelite(
+        e["ind"], cen.series[key], macro_q, e["tipo"], anos, anos[0] - 1, eq=e["eq"]
+    )
+    return caminho.loc[list(anos)].to_numpy(float), q
+
+
+def ajustar_trimestral(q: pd.Series, alvo, como: str, anos=ANOS) -> pd.Series:
+    """Desloca os trimestres de cada ano para a agregação anual de `q` fechar em `alvo`.
+
+    Só `media` (deslocamento aditivo igual nos quatro trimestres). Ano com alvo NaN fica como está.
+    """
+    if como != "media":
+        raise ValueError(f"ajuste trimestral só para média, não {como!r}")
+    q = q.copy()
+    for ano, a in zip(anos, np.asarray(alvo, float)):
+        idx = q.index[q.index.year == ano]
+        if not np.isnan(a):
+            q.loc[idx] += a - q.loc[idx].mean()
+    return q
 
 
 def selic_media(macro_q: pd.DataFrame, anos=ANOS) -> np.ndarray:
@@ -326,25 +350,55 @@ def selic_media(macro_q: pd.DataFrame, anos=ANOS) -> np.ndarray:
     return np.array([macro_q.loc[macro_q.index.year == a, "selic"].mean() for a in anos])
 
 
-def dinamica_divida(d0: float, selic, ipca, pib, primario) -> np.ndarray:
+def dinamica_divida(d0: float, selic, ipca, pib, primario, spread: float = 0.0) -> np.ndarray:
     """DBGG/PIB: d_t = d_{t-1}(1+i)/((1+π)(1+g)) − primário_t (+ = superávit).
 
-    `selic` (i), `ipca` (π) e `pib` (g) em % a.a.; `d0` e `primario` em % do PIB.
+    `selic`, `ipca` (π) e `pib` (g) em % a.a.; juro implícito i = Selic − `spread` (p.p.);
+    `d0` e `primario` em % do PIB.
     """
     d, saida = float(d0), []
-    for i, pi, g, p in zip(*(np.asarray(x, float) for x in (selic, ipca, pib, primario))):
-        d = d * (1 + i / 100) / ((1 + pi / 100) * (1 + g / 100)) - p
+    for s, pi, g, p in zip(*(np.asarray(x, float) for x in (selic, ipca, pib, primario))):
+        d = d * (1 + (s - spread) / 100) / ((1 + pi / 100) * (1 + g / 100)) - p
         saida.append(d)
     return np.array(saida)
 
 
-def divida_base(cen: Base, anos=ANOS) -> np.ndarray | None:
-    """Identidade da dívida sobre a base (Focus + Selic trimestral); None se faltar insumo."""
-    precisa = {"dbgg_pib", "pib_real_aa", "ipca", PIB_PCT_SUP}
-    if cen.macro_q is None or not precisa <= set(cen.valores.index):
+def calibrar_spread(d0: float, selic, ipca, pib, primario, alvo) -> float:
+    """s (p.p.) que minimiza, por mínimos quadrados, (identidade − `alvo`)² na dívida.
+
+    Juro implícito = Selic média − s. NaN se faltar algum insumo ou o alvo.
+    """
+    args = [np.asarray(x, float) for x in (selic, ipca, pib, primario, alvo)]
+    if np.isnan(d0) or any(np.isnan(a).any() for a in args):
+        return np.nan
+    *ins, alvo = args
+
+    def erro(s):
+        return float(((dinamica_divida(d0, *ins, spread=s) - alvo) ** 2).sum())
+
+    return float(minimize_scalar(erro, bounds=(-50, 50), method="bounded",
+                                 options={"xatol": 1e-10}).x)
+
+
+def _insumos_divida(cen: Base, anos=ANOS):
+    precisa = {DBGG, "pib_real_aa", "ipca", PIB_PCT_SUP}
+    if cen.macro_q is None or not precisa <= set(cen.valores.index) or DBGG not in cen.corrente:
         return None
     v = cen.valores
-    return dinamica_divida(
-        cen.corrente["dbgg_pib"], selic_media(cen.macro_q, anos),
-        v.loc["ipca"], v.loc["pib_real_aa"], v.loc[PIB_PCT_SUP],
-    )
+    return (cen.corrente[DBGG], selic_media(cen.macro_q, anos), v.loc["ipca"],
+            v.loc["pib_real_aa"], v.loc[PIB_PCT_SUP])
+
+
+def calibrar_spread_base(cen: Base, anos=ANOS) -> float:
+    """s que faz a identidade reproduzir o Focus da DBGG nos `anos` da base."""
+    ins = _insumos_divida(cen, anos)
+    return np.nan if ins is None else calibrar_spread(*ins, cen.valores.loc[DBGG].to_numpy(float))
+
+
+def divida_base(cen: Base, anos=ANOS) -> np.ndarray | None:
+    """Identidade da dívida sobre a base (Focus + Selic trimestral, com o s calibrado);
+    None se faltar insumo."""
+    ins = _insumos_divida(cen, anos)
+    if ins is None or np.isnan(cen.spread_divida):
+        return None
+    return dinamica_divida(*ins, spread=cen.spread_divida)

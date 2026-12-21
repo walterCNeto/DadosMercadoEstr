@@ -22,7 +22,13 @@ TIPOS_CHOQUE = ("nivel", "taxa")
 DRIVERS = (
     "pib_real_aa", "ipca", "selic_meta", "ptax", "embi_br", "cds_5a", "ibovespa",
     "sp500", "vix", "ust10", "fed_funds", "eurusd", "pib_eua", "crb",
+    "primario_pib_sup", "balanca_comercial",
 )
+# satélites com estresse = mais adverso entre o satélite e a base + Δ realizado no episódio
+# (igpm: o satélite tem Selic com sinal negativo e o estresse cairia abaixo da base em 2029)
+PISO_CONSERVADOR = ("inad_pf_livres", "inad_pj_livres", "inad_total_livres", "desemprego", "igpm")
+# satélite com R² abaixo disso não é confiável sob estresse: replay do episódio (só a base usa o satélite)
+R2_MINIMO = 0.30
 
 
 @dataclass(frozen=True)
@@ -115,9 +121,17 @@ def choque(s, como, freq, tipo, ep, adverso: str | None = None, trava: bool = Tr
     if tipo_choque not in TIPOS_CHOQUE:
         raise ValueError(f"tipo_choque inválido: {tipo_choque!r}")
     ch = ancora(s, como, freq, tipo, ep)
-    if not (trava and adverso):
+    if not (trava and adverso in ("alta", "baixa")):  # `neutro`: sem sentido adverso, sem trava
         return ch
     return travar(ch, adverso) if tipo_choque == "nivel" else travar_ano(ch, adverso)
+
+
+def mais_adverso(adverso: str, *caminhos) -> np.ndarray:
+    """Ano a ano, o valor mais adverso entre os caminhos (NaN só se todos forem NaN)."""
+    if adverso not in ("alta", "baixa"):
+        raise ValueError(f"adverso inválido: {adverso!r}")
+    m = np.vstack([np.asarray(c, float) for c in caminhos])
+    return np.fmax.reduce(m) if adverso == "alta" else np.fmin.reduce(m)
 
 
 def aplicar(base: np.ndarray, choques: np.ndarray, tipo: str, severidade: float = 1.0):

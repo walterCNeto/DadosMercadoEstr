@@ -46,6 +46,61 @@ def test_satelite_recupera_coeficientes_e_limita_regressores():
     assert {"n", "r2", "coef1_p", "coef2_p", "constante_p"} <= set(linha)
 
 
+def _macro_sintetico(n=100, seed=1, desemprego=False):
+    rng = np.random.default_rng(seed)
+    qs = pd.period_range("2000Q1", periods=n, freq="Q")
+    macro = pd.DataFrame(rng.normal(size=(n, 4)), index=qs, columns=satelites.MACRO)
+    if desemprego:
+        macro["desemprego"] = rng.normal(size=n)
+    return macro
+
+
+def test_equacao_com_sinal_violado_e_descartada():
+    macro = _macro_sintetico()
+    y = 2 + 3 * macro["pib"] + 0.4 * macro["ipca"] + np.random.default_rng(2).normal(scale=0.01, size=100)
+    livre = satelites.estimar(y, macro)
+    assert livre["regressores"][0] == "pib" and livre["beta"][1] > 0 and livre["descartadas"] == 0
+
+    # PIB deve ter sinal negativo: nenhuma equação com PIB (coef. > 0) sobrevive
+    restrita = satelites.estimar(y, macro, {"pib": "-"})
+    assert "pib" not in restrita["regressores"]
+    assert restrita["descartadas"] == 8  # 4 combinações com PIB (sozinho ou com outro), com e sem defasagem
+    assert not satelites.violacoes(restrita["regressores"], restrita["beta"], {"pib": "-"})
+    assert restrita["aicc"] > livre["aicc"]  # a restrição custa ajuste
+
+    # sinal esperado coincide com o estimado: nada é descartado
+    ok = satelites.estimar(y, macro, {"pib": "+", "ipca": "+"})
+    assert ok["regressores"] == livre["regressores"] and ok["descartadas"] == 0
+
+    # todas as equações violam: sem equação
+    y_pos = 1 + sum(3 * macro[c] for c in satelites.MACRO)
+    assert satelites.estimar(y_pos, macro, {c: "-" for c in satelites.MACRO}) is None
+
+
+def test_violacoes_so_olha_regressores_com_sinal_esperado():
+    beta = [0.0, 1.0, -2.0, 5.0]
+    sinais = {"selic": "+", "pib": "-"}
+    assert satelites.violacoes(("selic", "pib", "lag"), beta, sinais) == []
+    assert len(satelites.violacoes(("pib", "selic", "lag"), beta, sinais)) == 2
+    assert satelites.violacoes(("ipca", "cambio"), beta, sinais) == []  # sem restrição
+
+
+def test_desemprego_so_e_candidato_se_declarado_e_presente():
+    macro = _macro_sintetico(desemprego=True)
+    rng = np.random.default_rng(3)
+    y = 1 + 2 * macro["desemprego"] + rng.normal(scale=0.01, size=100)
+    assert "desemprego" in satelites.estimar(y, macro, {"desemprego": "+"})["regressores"]
+    assert "desemprego" not in satelites.estimar(y, macro)["regressores"]  # não declarado
+    # declarado, mas desemprego com sinal errado: descartado
+    errado = satelites.estimar(y, macro, {"desemprego": "-"})
+    assert "desemprego" not in errado["regressores"] and errado["descartadas"] > 0
+    # declarado, mas sem a coluna no macro: segue sem ele
+    sem_coluna = satelites.estimar(y, macro.drop(columns="desemprego"), {"desemprego": "+"})
+    assert "desemprego" not in sem_coluna["regressores"]
+    linha = satelites.linha("x", "nivel", satelites.estimar(y, macro, {"desemprego": "+"}), {"desemprego": "+"})
+    assert linha["sinais_esperados"] == "desemprego:+" and linha["descartadas_por_sinal"] >= 0
+
+
 def test_satelite_projeta_com_defasagem():
     qs = pd.period_range("2020Q1", periods=6, freq="Q")
     macro = pd.DataFrame(1.0, index=qs, columns=satelites.MACRO)

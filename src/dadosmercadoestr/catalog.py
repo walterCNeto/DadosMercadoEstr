@@ -1,6 +1,6 @@
 """Leitura e validação de catalog/indicators.yaml."""
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 import yaml
@@ -12,7 +12,9 @@ FONTES = {"sgs", "sidra", "focus", "ipeadata", "fred", "yfinance", "comexstat", 
 FREQUENCIAS = {"D", "W", "M", "Q", "A"}
 STATUS = {"ok", "proxy", "pendente", "historico"}
 AGREGACOES = {"fim", "media", "soma", "composta"}
-ADVERSOS = {"alta", "baixa"}
+ADVERSOS = {"alta", "baixa", "neutro"}
+REGRESSORES = {"pib", "selic", "ipca", "cambio", "desemprego"}
+SINAIS = {"+", "-"}
 TIPOS_CHOQUE = {"nivel", "taxa"}
 
 
@@ -33,6 +35,7 @@ class Indicator:
     agregacao_anual: str = ""
     adverso: str = ""
     tipo_choque: str = ""
+    sinais_esperados: dict = field(default_factory=dict)
 
 
 def _expand(raw: dict) -> list[dict]:
@@ -63,7 +66,7 @@ def validate(entries: list[dict]) -> list[str]:
     seen: set[str] = set()
     for i, e in enumerate(entries):
         ref = e.get("id") or f"#{i}"
-        optional = {"nota", "derivada", "agregacao_anual", "adverso", "tipo_choque"}
+        optional = {"nota", "derivada", "agregacao_anual", "adverso", "tipo_choque", "sinais_esperados"}
         if e.get("fonte") == "derivada":
             optional.add("codigo")
         missing = [k for k in known if k not in optional and k not in e]
@@ -93,12 +96,22 @@ def validate(entries: list[dict]) -> list[str]:
         if adv and adv not in ADVERSOS:
             errors.append(f"{ref}: adverso={adv!r} inválido {sorted(ADVERSOS)}")
         if e["icaap"] is True and not adv:
-            errors.append(f"{ref}: indicador icaap exige `adverso` (alta|baixa)")
+            errors.append(f"{ref}: indicador icaap exige `adverso` (alta|baixa|neutro)")
         tc = e.get("tipo_choque")
         if tc and tc not in TIPOS_CHOQUE:
             errors.append(f"{ref}: tipo_choque={tc!r} inválido {sorted(TIPOS_CHOQUE)}")
         if e["icaap"] is True and not tc:
             errors.append(f"{ref}: indicador icaap exige `tipo_choque` (nivel|taxa)")
+        sinais = e.get("sinais_esperados")
+        if sinais:
+            if not isinstance(sinais, dict):
+                errors.append(f"{ref}: sinais_esperados deve ser um mapa regressor -> + | -")
+            else:
+                for r, s in sinais.items():
+                    if r not in REGRESSORES or s not in SINAIS:
+                        errors.append(
+                            f"{ref}: sinais_esperados {r!r}: {s!r} inválido "
+                            f"({sorted(REGRESSORES)} -> {sorted(SINAIS)})")
         if e["fonte"] == "derivada":
             if e.get("codigo") or not e.get("derivada"):
                 errors.append(f"{ref}: derivada exige `derivada` e não aceita codigo")

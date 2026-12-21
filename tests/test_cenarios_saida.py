@@ -105,11 +105,47 @@ def test_trava_evita_lado_favoravel_e_desligada_sinaliza():
 def test_catalogo_exige_adverso_nos_icaap():
     from dadosmercadoestr import catalog
 
-    assert all(i.adverso in ("alta", "baixa") for i in catalog.load() if i.icaap)
+    cat = catalog.load()
+    assert all(i.adverso in ("alta", "baixa", "neutro") for i in cat if i.icaap)
+    assert {i.id for i in cat if i.adverso == "neutro"} == {
+        "endividamento_pf_renda", "credito_total_pib", "credito_pj_pib", "credito_pf_pib"}
     entradas = catalog.load_raw()
     ruim = next(e for e in entradas if e.get("icaap"))
     ruim = {**ruim, "adverso": ""}
     assert any("adverso" in m for m in catalog.validate([ruim]))
+
+
+def test_adverso_neutro_fica_fora_do_lado_favoravel_e_da_trava():
+    # base 10, estresse 5: seria favorável para qualquer sentido; neutro não sinaliza
+    assert saida.favoravel("neutro", [10.0] * 3, [5.0, 10.0, 15.0]).tolist() == [False] * 3
+    assert saida.favoravel("alta", [10.0] * 3, [5.0, 10.0, 15.0]).tolist() == [True, False, False]
+    # replay de um neutro não passa pela trava: o choque favorável é mantido
+    idx = pd.date_range("2009-01-01", "2012-12-01", freq="MS")
+    s = pd.Series([{2009: 5, 2010: 3, 2011: 8, 2012: 6}[d.year] for d in idx], index=idx, dtype=float)
+    ep = estresse.Episodio("e", "E", pd.Timestamp("2010-01-01"), pd.Timestamp("2012-12-01"))
+    assert estresse.choque(s, "media", "M", "diff", ep, "neutro") == pytest.approx([-2, 3, 1])
+    assert estresse.choque(s, "media", "M", "diff", ep, "alta") == pytest.approx([0, 3, 3])
+    cat = [indicador("pib_real_aa", "Q", tipo_choque="taxa"), indicador("ipca", adverso="neutro")]
+    pib = pd.Series(2.0, index=pd.date_range("2009-01-01", "2012-10-01", freq="QS"))
+    cen = _cenario(["pib_real_aa", "ipca"], [[1.0] * 3, [7.0] * 3])
+    tabela, _ = saida.montar(cat, {"pib_real_aa": pib, "ipca": s}, cen, ep)
+    assert saida.lado_favoravel(tabela).empty
+    assert "FAVORÁVEL" not in tabela.set_index("indicador").at["ipca", "sinalizacao"]
+
+
+def test_catalogo_valida_sinais_esperados():
+    from dadosmercadoestr import catalog
+
+    por_id = {i.id: i for i in catalog.load()}
+    for key in ("inad_pf_livres", "inad_pj_livres", "inad_total_livres"):
+        assert por_id[key].sinais_esperados == {"selic": "+", "pib": "-", "desemprego": "+"}
+    assert por_id["desemprego"].sinais_esperados == {"pib": "-"}
+    assert not [i for i in por_id.values() if i.sinais_esperados and not i.id.startswith(("inad_", "desemprego"))]
+    base_ = next(e for e in catalog.load_raw() if e["id"] == "desemprego")
+    assert not any("sinais" in m for m in catalog.validate([base_]))
+    for ruim in ({"pib": "?"}, {"juros": "+"}, ["pib"]):
+        msgs = catalog.validate([{**base_, "sinais_esperados": ruim}])
+        assert any("sinais_esperados" in m for m in msgs), ruim
 
 
 def test_catalogo_exige_tipo_choque_nos_icaap():

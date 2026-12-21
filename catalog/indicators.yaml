@@ -6,7 +6,11 @@
 # Derivadas (`fonte: derivada`, sem `codigo`): `derivada` é uma expressão sobre ids do
 # catálogo (+ - * /, números e media_mensal(id), que só considera meses encerrados).
 # `horizontes: [0, 1]` gera um indicador por ano à frente (id_a0, id_a1).
-# `adverso` (alta | baixa), obrigatório nos icaap: sentido adverso do indicador no estresse.
+# `adverso` (alta | baixa | neutro), obrigatório nos icaap: sentido adverso do indicador no estresse;
+# `neutro` = sem sentido adverso definido (fora da trava e da checagem de lado favorável).
+# `sinais_esperados` (opcional): mapa regressor -> '+' | '-' (pib, selic, ipca, cambio, desemprego) da
+# equação satélite; equação com sinal violado é descartada na seleção por AICc. `desemprego` só entra
+# como regressor (2º estágio, já estressado) nos indicadores que o declaram aqui.
 # `tipo_choque` (nivel | taxa), obrigatório nos icaap: trava do estresse. `nivel` = máximo acumulado
 # (choque nunca reverte); `taxa` (séries que já são variação) = trava ano a ano, sem carregar o pior.
 # `agregacao_anual` (fim | media | soma | composta): como o ano (ou bloco de 12 meses) vira um número
@@ -48,6 +52,7 @@
   adverso: alta
   tipo_choque: nivel
   status: ok
+  sinais_esperados: {pib: '-'}
 - id: pim
   nome: PIM-PF indústria geral, índice com ajuste sazonal
   bloco: BRA
@@ -293,7 +298,7 @@
   agregacao_anual: fim
   transformacao: nivel
   icaap: true
-  adverso: alta
+  adverso: neutro
   tipo_choque: nivel
   status: ok
 - id: credito_total
@@ -317,7 +322,7 @@
   agregacao_anual: fim
   transformacao: nivel
   icaap: true
-  adverso: baixa
+  adverso: neutro
   tipo_choque: nivel
   status: ok
 - id: credito_pj_pib
@@ -330,7 +335,7 @@
   agregacao_anual: fim
   transformacao: nivel
   icaap: true
-  adverso: baixa
+  adverso: neutro
   tipo_choque: nivel
   status: ok
 - id: credito_pf_pib
@@ -343,7 +348,7 @@
   agregacao_anual: fim
   transformacao: nivel
   icaap: true
-  adverso: baixa
+  adverso: neutro
   tipo_choque: nivel
   status: ok
 - id: inad_pf_livres
@@ -359,6 +364,7 @@
   adverso: alta
   tipo_choque: nivel
   status: ok
+  sinais_esperados: {selic: '+', pib: '-', desemprego: '+'}
 - id: inad_pj_livres
   nome: Inadimplência PJ, recursos livres
   bloco: BRA
@@ -372,6 +378,7 @@
   adverso: alta
   tipo_choque: nivel
   status: ok
+  sinais_esperados: {selic: '+', pib: '-', desemprego: '+'}
 - id: inad_total_livres
   nome: Inadimplência total, recursos livres
   bloco: BRA
@@ -385,6 +392,7 @@
   adverso: alta
   tipo_choque: nivel
   status: ok
+  sinais_esperados: {selic: '+', pib: '-', desemprego: '+'}
 - id: ibovespa
   nome: Ibovespa (fechamento)
   bloco: BRA

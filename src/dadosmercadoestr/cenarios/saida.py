@@ -1,6 +1,6 @@
 """Monta a tabela ICAAP e grava xlsx, csv, satélites e figura."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
@@ -38,6 +38,8 @@ class Resultado:
     arquivos: list
     equacoes: pd.DataFrame
     justificativa: str = ""
+    spread_divida: float = np.nan
+    estresse: "Estresse | None" = None
 
 
 @dataclass
@@ -46,6 +48,9 @@ class Estresse:
     choques: dict
     regra: dict
     tipos: dict  # diff | log (forma do choque)
+    # id -> {"satelite", "replay"}: caminhos comparados no piso conservador e no replay por R² baixo
+    detalhe: dict = field(default_factory=dict)
+    por_replay: list = field(default_factory=list)  # [(id, R²)]: satélites com R² < mínimo
 
 
 def pasta_saida() -> Path:
@@ -57,7 +62,9 @@ def _anos(mascara) -> str:
 
 
 def favoravel(adverso: str, base_, estresse_) -> np.ndarray:
-    """Anos em que o estresse fica do lado favorável da base."""
+    """Anos em que o estresse fica do lado favorável da base (nunca, se `neutro`)."""
+    if adverso not in ("alta", "baixa"):
+        return np.zeros(len(np.asarray(base_)), bool)
     b, e = np.asarray(base_, float), np.asarray(estresse_, float)
     with np.errstate(invalid="ignore"):
         return (e < b - TOL) if adverso == "alta" else (e > b + TOL)
@@ -69,11 +76,15 @@ def estressar(catalogo, series, cen: base.Base, ep: estresse.Episodio, severidad
 
     1. drivers (`estresse.DRIVERS`): base + choque do episódio (trava por `tipo_choque`);
     2. satélites: a mesma equação da base, sobre o macro trimestral com os drivers
-       PIB, IPCA, Selic e câmbio estressados;
-    3. identidades (câmbio médio, ICBR, primário em R$, DBGG); 4. o resto fica NaN.
+       PIB, IPCA, Selic e câmbio estressados, em dois estágios (o desemprego, já estressado,
+       entra no macro trimestral da inadimplência). Piso conservador (`PISO_CONSERVADOR`): o
+       mais adverso entre o satélite e base + Δ do episódio. R² < `R2_MINIMO`: replay do
+       episódio (o satélite só vale na base);
+    3. identidades (câmbio médio, ICBR, primário em R$, DBGG com o juro implícito calibrado);
+    4. o resto fica NaN.
     """
     icaap = [i for i in catalogo if i.icaap]
-    faltam = [i.id for i in icaap if i.adverso not in ("alta", "baixa")]
+    faltam = [i.id for i in icaap if i.adverso not in catalog.ADVERSOS]
     if faltam:
         raise ValueError(f"indicadores sem `adverso` no catálogo: {faltam}")
     faltam = [i.id for i in icaap if i.tipo_choque not in estresse.TIPOS_CHOQUE]
@@ -90,14 +101,15 @@ def estressar(catalogo, series, cen: base.Base, ep: estresse.Episodio, severidad
         caminho[key], tipos[key], regra[key] = np.asarray(valores, float), forma, texto
         choques[key] = caminho[key] - valores_base(key)
 
-    for ind in (i for i in icaap if i.id in estresse.DRIVERS and i.id != CDS):
+    def replay(ind):
+        """(base + choque do episódio com trava, choque, forma)."""
         forma = base.forma_choque(ind, series[ind.id])
-        tipos[ind.id] = forma
-        choques[ind.id] = estresse.choque(
-            series[ind.id], ind.agregacao_anual, ind.frequencia, forma, ep, ind.adverso,
-            trava, ind.tipo_choque,
-        )
-        caminho[ind.id] = estresse.aplicar(valores_base(ind.id), choques[ind.id], forma, severidade)
+        ch = estresse.choque(series[ind.id], ind.agregacao_anual, ind.frequencia, forma, ep,
+                             ind.adverso, trava, ind.tipo_choque)
+        return estresse.aplicar(valores_base(ind.id), ch, forma, severidade), ch, forma
+
+    for ind in (i for i in icaap if i.id in estresse.DRIVERS and i.id != CDS):
+        caminho[ind.id], choques[ind.id], tipos[ind.id] = replay(ind)
         regra[ind.id] = f"driver: choque do episódio ({ind.tipo_choque})"
     if CDS in por_id:
         tipos[CDS], regra[CDS] = "diff", "driver: Δ EMBI do episódio (p.b.) / 100"
@@ -105,15 +117,36 @@ def estressar(catalogo, series, cen: base.Base, ep: estresse.Episodio, severidad
         caminho[CDS] = estresse.aplicar(valores_base(CDS), choques[CDS], "diff", severidade)
 
     # satélites: mesma equação da base, macro trimestral com os drivers estressados
-    macro_q = None
+    macro_q, detalhe, por_replay = None, {}, []
     if cen.eqs:
         faltam = [k for k in base.ANCORAS if k not in caminho]
         if faltam:
             raise ValueError(f"satélites exigem os drivers {faltam} no catálogo icaap")
         macro_q = base.macro_estresse(cen, caminho)
-        proj = base.reprojetar_satelites(cen, macro_q, ignorar=set(caminho))
-        for key, valores in proj.items():
-            registra(key, valores, cen.eqs[key]["tipo"], "satélite com drivers estressados")
+        # 2º estágio por último: o desemprego estressado entra no macro trimestral da inadimplência
+        ordem = sorted(cen.eqs, key=lambda k: base.DESEMPREGO in cen.eqs[k]["ind"].sinais_esperados
+                       and k != base.DESEMPREGO)
+        for key in (k for k in ordem if k not in caminho):
+            ind, eq = cen.eqs[key]["ind"], cen.eqs[key]["eq"]
+            sat, q = base.reprojetar_satelite(cen, key, macro_q)
+            r2 = eq["r2"]
+            if r2 < estresse.R2_MINIMO:
+                rep = replay(ind)[0]
+                final, texto = rep, (f"replay do episódio ({ind.tipo_choque}): R² {r2:.2f} < "
+                                     f"{estresse.R2_MINIMO:.2f}, satélite só na base")
+                por_replay.append((key, r2))
+                detalhe[key] = {"satelite": sat, "replay": rep}
+                q = cen.macro_q[key] if key == base.DESEMPREGO else q
+            elif key in estresse.PISO_CONSERVADOR:
+                rep = replay(ind)[0]
+                final = estresse.mais_adverso(ind.adverso, sat, rep)
+                texto = "piso conservador: mais adverso entre satélite estressado e base + Δ do episódio"
+                detalhe[key] = {"satelite": sat, "replay": rep}
+            else:
+                final, texto = sat, "satélite com drivers estressados"
+            registra(key, final, cen.eqs[key]["tipo"], texto)
+            if key == base.DESEMPREGO:  # trimestral do estresse fecha no anual escolhido
+                macro_q[key] = base.ajustar_trimestral(q, final, ind.agregacao_anual)
 
     # identidades
     if "ptax_media_mensal" in por_id and "ptax" in caminho and "ptax" in cen.corrente:
@@ -150,15 +183,17 @@ def estressar(catalogo, series, cen: base.Base, ep: estresse.Episodio, severidad
         registra(
             DBGG,
             base.dinamica_divida(cen.corrente[DBGG], base.selic_media(macro_q),
-                                 caminho["ipca"], caminho["pib_real_aa"], primario),
-            "diff", f"identidade da dívida: d(t-1)(1+Selic média)/((1+IPCA)(1+PIB)) − primário; {origem}",
+                                 caminho["ipca"], caminho["pib_real_aa"], primario,
+                                 spread=cen.spread_divida),
+            "diff", "identidade da dívida: d(t-1)(1+Selic média−s)/((1+IPCA)(1+PIB)) − primário; "
+                    f"s = {cen.spread_divida:.3f} p.p. (calibrado na base); {origem}",
         )
 
     for ind in icaap:  # sem driver, satélite nem identidade
         if ind.id not in caminho:
             tipos[ind.id], regra[ind.id] = "diff", "sem satélite nem driver: não estressado"
             caminho[ind.id], choques[ind.id] = nan3.copy(), nan3.copy()
-    return Estresse(caminho, choques, regra, tipos)
+    return Estresse(caminho, choques, regra, tipos, detalhe, por_replay)
 
 
 def tabela_icaap(catalogo, series, cen: base.Base, est: Estresse) -> pd.DataFrame:
@@ -172,10 +207,10 @@ def tabela_icaap(catalogo, series, cen: base.Base, est: Estresse) -> pd.DataFram
         if np.isnan(e).any():
             r = est.regra[ind.id]
             motivo = ("SEM ESTRESSE (sem satélite nem driver)" if r.startswith("sem ")
-                      else "SEM DADO no episódio" if r.startswith("driver")
+                      else "SEM DADO no episódio" if r.startswith(("driver", "replay", "piso"))
                       else "SEM ESTRESSE (insumo sem estresse)")
             avisos.append(f"{motivo}: {_anos(np.isnan(e))}")
-        fav = favoravel(ind.adverso, b, e)
+        fav = favoravel(ind.adverso, b, e)  # `neutro`: nunca
         if fav.any():
             avisos.append(f"estresse do lado FAVORÁVEL da base: {_anos(fav)}")
         if ind.unidade.startswith("%") and (series[ind.id] >= 0).all() and (e < 0).any():
@@ -231,15 +266,18 @@ def sensibilidade(cen: base.Base, estresses: dict, episodios, escolhido: str) ->
 
 
 def resumo_satelites(eqs: pd.DataFrame) -> pd.DataFrame:
-    """indicador, regressores, n, R² e sinais dos coeficientes (de satelites.csv)."""
+    """indicador, regressores, n, R², sinais estimados e esperados (de satelites.csv)."""
+    colunas = ["indicador", "regressores", "n", "r2", "sinais", "esperados", "descartadas"]
     linhas = []
     for _, r in eqs.iterrows():
         regs = [r[f"regressor{i}"] for i in range(1, satelites.MAX_TERMOS + 1)
                 if isinstance(r[f"regressor{i}"], str) and r[f"regressor{i}"]]
         sinais = [("+" if r[f"coef{i}"] > 0 else "-") for i in range(1, len(regs) + 1)]
+        esperados = r["sinais_esperados"] if isinstance(r.get("sinais_esperados"), str) else ""
         linhas.append({"indicador": r["indicador"], "regressores": " ".join(regs),
-                       "n": int(r["n"]), "r2": r["r2"], "sinais": " ".join(sinais)})
-    return pd.DataFrame(linhas, columns=["indicador", "regressores", "n", "r2", "sinais"])
+                       "n": int(r["n"]), "r2": r["r2"], "sinais": " ".join(sinais),
+                       "esperados": esperados, "descartadas": int(r.get("descartadas_por_sinal", 0))})
+    return pd.DataFrame(linhas, columns=colunas)
 
 
 def lado_favoravel(tabela: pd.DataFrame) -> pd.DataFrame:
@@ -262,20 +300,30 @@ PREMISSAS = [
      "séries em taxa a âncora é a taxa dos 12 meses anteriores à janela (IPCA, IGP-M: acumulada)"),
     ("drivers", "recebem o choque do episódio: " + ", ".join(estresse.DRIVERS) + ". Todo indicador "
      "com satélite é projetado pela mesma equação da base sobre o macro trimestral estressado "
-     "(PIB, IPCA, Selic, câmbio). Sem satélite e sem driver: NaN sinalizado"),
+     "(PIB, IPCA, Selic, câmbio e, nas inadimplências, o desemprego já estressado). Sem satélite "
+     "e sem driver: NaN sinalizado"),
+    ("piso conservador", ", ".join(estresse.PISO_CONSERVADOR) + ": estresse = "
+     "mais adverso, ano a ano, entre o satélite com drivers estressados e a base + Δ realizado no "
+     "episódio (âncora em t0, com trava); os dois caminhos estão nas linhas `piso conservador` abaixo"),
+    ("R² baixo", f"satélite com R² < {estresse.R2_MINIMO:.2f}: o estresse é o replay do episódio "
+     "(base + Δ realizado, como um driver) e o satélite só vale na base; lista abaixo"),
+    ("adverso neutro", "endividamento_pf_renda, credito_total_pib, credito_pj_pib e credito_pf_pib "
+     "não têm sentido adverso definido: sem trava no replay e fora da checagem de lado favorável"),
     ("cds_5a", "premissa: choque = Δ do EMBI+ Brasil no episódio (p.b.) / 100 somado à base "
      "(o proxy do FRED não cobre os episódios); EMBI+ tem série encerrada em 2024-07"),
-    ("primário em R$", "premissa: modela-se só o primário em % PIB (+ = superávit, Focus); "
-     "R$ = % PIB × PIB nominal (PIB real × (1+IPCA)); no estresse depende do primário em % PIB, "
-     "que não tem driver nem satélite (NaN)"),
+    ("primário e balança", "primario_pib_sup (% PIB, + = superávit) e balanca_comercial são drivers: "
+     "replay do episódio (tipo nivel, com trava). primario_rs_sup (R$) = % PIB estressado × PIB "
+     "nominal estressado (PIB real × (1+IPCA)), pela identidade existente"),
     ("DBGG", "identidade d(t) = d(t-1)(1+i)/((1+π)(1+g)) − primário(t), i = Selic média do ano "
-     "(média dos 4 fins de trimestre), π = IPCA, g = PIB real, primário em % PIB (+ = superávit); "
-     "ponto de partida = DBGG do Focus no ano corrente. Na base a tabela mantém o Focus; "
-     "a identidade aparece só como checagem. No estresse sem primário estressado, usa-se o da base"),
+     "(média dos 4 fins de trimestre) − s, π = IPCA, g = PIB real, primário em % PIB (+ = superávit); "
+     "ponto de partida = DBGG do Focus no ano corrente. s (juro implícito) é calibrado por mínimos "
+     "quadrados para a identidade reproduzir o Focus na base (2027–29) e é o mesmo no estresse, que "
+     "usa o primário estressado. Na base a tabela mantém o Focus; a identidade é a checagem"),
     ("base", "Focus (mediana da última pesquisa, sem reagregação) para IPCA, PIB, Selic, câmbio, "
      "primário, DBGG e balança comercial; demais: satélites trimestrais"),
-    ("satélites", "OLS trimestral, até 2 regressores macro (PIB a/a, Selic, IPCA, câmbio) "
-     "+ defasagem, por AICc; projeção trimestral anualizada pelo critério de agregação"),
+    ("satélites", "OLS trimestral, até 2 regressores macro (PIB a/a, Selic, IPCA, câmbio; "
+     "desemprego nas inadimplências) + defasagem, por AICc, descartando equações com sinal contrário "
+     "ao `sinais_esperados` do catálogo; projeção trimestral anualizada pelo critério de agregação"),
     ("trajetória macro trimestral", "realizado até o 3º tri do ano corrente; depois, Selic e "
      "câmbio interpolados entre os fins de ano (Focus na base, estressados no estresse) e PIB a/a "
      "e IPCA repartidos em trimestres iguais, fechando no valor anual"),
@@ -293,7 +341,31 @@ def checagem_dbgg(cen: base.Base) -> list:
             for a, i, f in zip(base.ANOS, ident, focus)]
 
 
-def _metadados(cen, vintage, ep, severidade, origem_escolha, justificativa, trava=True) -> pd.DataFrame:
+def _fmt(v) -> str:
+    return "[" + ", ".join(f"{x:.3f}" for x in np.asarray(v, float)) + "]"
+
+
+def linhas_estresse(est: Estresse) -> list:
+    """Metadados do piso conservador (os dois caminhos) e dos satélites por replay (R² baixo)."""
+    itens = []
+    for key in estresse.PISO_CONSERVADOR:
+        d = est.detalhe.get(key)
+        if d is None:
+            continue
+        ficou = "replay (R² baixo)" if key in dict(est.por_replay) else "mais adverso dos dois"
+        itens.append((f"piso conservador: {key} ({ANOS_TXT})",
+                      f"satélite {_fmt(d['satelite'])} | base + Δ episódio {_fmt(d['replay'])} | "
+                      f"estresse {_fmt(est.caminho[key])} ({ficou})"))
+    por = ", ".join(f"{k} (R² {r:.2f})" for k, r in est.por_replay) or "nenhum"
+    itens.append((f"satélites com R² < {estresse.R2_MINIMO:.2f}: estresse por replay do episódio", por))
+    return itens
+
+
+ANOS_TXT = "/".join(str(a) for a in base.ANOS)
+
+
+def _metadados(cen, vintage, ep, severidade, origem_escolha, justificativa, trava=True,
+               est: Estresse | None = None) -> pd.DataFrame:
     itens = [
         ("gerado em", date.today().isoformat()),
         ("data do Focus", f"{cen.data_focus:%Y-%m-%d}"),
@@ -315,6 +387,8 @@ def _metadados(cen, vintage, ep, severidade, origem_escolha, justificativa, trav
          "choque no sentido favorável vira 0 e o adverso é mantido, sem carregar o pior valor "
          "para os anos seguintes" if trava else "não aplicada"),
         *PREMISSAS,
+        *(linhas_estresse(est) if est is not None else []),
+        ("DBGG: juro implícito = Selic média − s; s (p.p.)", f"{cen.spread_divida:.3f}"),
         *checagem_dbgg(cen),
     ]
     return pd.DataFrame(itens, columns=["campo", "valor"])
@@ -405,10 +479,11 @@ def gerar(severidade: float = 1.0, episodio: str | None = None, pasta: Path | No
     pasta.mkdir(parents=True, exist_ok=True)
     stem = pasta / f"cenarios_{date.today():%Y%m%d}"
     xlsx, csv, png = (stem.with_suffix(x) for x in (".xlsx", ".csv", ".png"))
-    meta = _metadados(cen, vintage, ep, severidade, origem, justificativa, trava)
+    meta = _metadados(cen, vintage, ep, severidade, origem, justificativa, trava, estresses[ep.id])
     gravar_xlsx(xlsx, tabela, meta, cen.satelites, sensib)
     tabela.to_csv(csv, index=False, encoding="utf-8-sig", float_format="%.3f", na_rep="NaN")
     sat = satelites.salvar(cen.satelites, pasta)
     figura(png, tabela, historico, f"Base e estresse ({ep.nome}, severidade {severidade:g}"
            f"{'' if trava else ', sem trava'})")
-    return Resultado(tabela, ep, sensib, [xlsx, csv, sat, png], cen.satelites, justificativa)
+    return Resultado(tabela, ep, sensib, [xlsx, csv, sat, png], cen.satelites, justificativa,
+                     cen.spread_divida, estresses[ep.id])
