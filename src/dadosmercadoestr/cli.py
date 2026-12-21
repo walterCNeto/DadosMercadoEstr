@@ -117,7 +117,7 @@ def export(
 @cenarios_app.command("gerar")
 def gerar_cenarios(
     severidade: float = typer.Option(1.0, min=0.0, help="multiplica os choques"),
-    episodio: Optional[str] = typer.Option(None, help="padrão: pior PIB acumulado"),
+    episodio: Optional[str] = typer.Option(None, help="padrão: episodio_icaap de cenarios/config.yaml"),
     trava: bool = typer.Option(
         True, "--trava/--no-trava",
         help="choque acumulado = o mais adverso já atingido no episódio (premissa conservadora)",
@@ -137,6 +137,11 @@ def gerar_cenarios(
     typer.echo("estresse do lado favorável da base: " + ("nenhum" if fav.empty else ""))
     if not fav.empty:
         typer.echo(fav.to_string(index=False))
+    typer.echo("\naba episodios (2029; PIB acumulado em 3 anos):")
+    typer.echo(res.sensibilidade.drop(columns=["nome"]).to_string(
+        index=False, float_format="%.3f", na_rep="NaN"))
+    typer.echo("\nsatelites.csv:")
+    typer.echo(saida.resumo_satelites(res.equacoes).to_string(index=False, float_format="%.3f"))
     for caminho in res.arquivos:
         typer.echo(str(caminho))
 

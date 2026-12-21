@@ -80,13 +80,28 @@ def test_choque_cds_e_embi_dividido_por_100():
     )
 
 
-def test_escolhe_menor_pib_acumulado_e_ignora_incompleto():
-    avaliacao = pd.DataFrame(
-        {"pib_acum_estresse": [2.0, -5.0, np.nan]}, index=["a", "b", "c"]
-    )
-    assert estresse.pior_episodio(avaliacao) == "b"
+def test_travar_ano_zera_o_favoravel_sem_carregar_o_pior():
+    assert estresse.travar_ano([1, -2, 3], "alta") == pytest.approx([1, 0, 3])
+    assert estresse.travar_ano([-1, 2, -3], "baixa") == pytest.approx([-1, 0, -3])
+    out = estresse.travar_ano([2, np.nan, -1], "alta")
+    assert out[0] == 2 and np.isnan(out[1]) and out[2] == 0
     with pytest.raises(ValueError):
-        estresse.pior_episodio(avaliacao.loc[["c"]])
+        estresse.travar_ano([1], "lado")
+
+
+def test_choque_por_tipo_choque():
+    s = mensal("2007-01-01", [4, 5, 6, 8, 9, 3])  # choques brutos 2, 3, -3
+    assert estresse.choque(s, "media", "M", "diff", EP, "alta", tipo_choque="nivel") == pytest.approx([2, 3, 3])
+    assert estresse.choque(s, "media", "M", "diff", EP, "alta", tipo_choque="taxa") == pytest.approx([2, 3, 0])
+    assert estresse.choque(s, "media", "M", "diff", EP, "alta", trava=False, tipo_choque="taxa") == pytest.approx([2, 3, -3])
+    with pytest.raises(ValueError):
+        estresse.choque(s, "media", "M", "diff", EP, "alta", tipo_choque="x")
+
+
+def test_config_do_projeto_aponta_episodio_existente():
+    cfg = estresse.carregar_config()
+    assert cfg["episodio_icaap"] == "recessao_2014" and cfg["justificativa"].strip()
+    assert cfg["episodio_icaap"] in [e.id for e in estresse.carregar_episodios()]
 
 
 def test_pib_acumulado_compoe():

@@ -1,8 +1,9 @@
 """Choques por episódio histórico e escolha do cenário de estresse.
 
 Choque no ano k do episódio = valor agregado do k-ésimo bloco de 12 meses menos o
-valor em t0 (início da janela), em diferença ou em log; a trava de adversidade
-mantém, a cada ano, o choque mais adverso já atingido.
+valor em t0 (início da janela), em diferença ou em log. Trava de adversidade, por
+`tipo_choque` do catálogo: `nivel` mantém o choque mais adverso já atingido (máximo
+acumulado); `taxa` zera, ano a ano, o choque no sentido favorável, sem carregá-lo.
 """
 
 from dataclasses import dataclass
@@ -16,7 +17,12 @@ from .. import config
 from . import dados
 
 N_ANOS = 3
-ANCORA = "pib_real_aa"
+TIPOS_CHOQUE = ("nivel", "taxa")
+# recebem o choque do episódio; todo indicador com satélite é projetado sobre eles
+DRIVERS = (
+    "pib_real_aa", "ipca", "selic_meta", "ptax", "embi_br", "cds_5a", "ibovespa",
+    "sp500", "vix", "ust10", "fed_funds", "eurusd", "pib_eua", "crb",
+)
 
 
 @dataclass(frozen=True)
@@ -29,6 +35,15 @@ class Episodio:
 
 def caminho_padrao() -> Path:
     return config.root() / "cenarios" / "episodios.yaml"
+
+
+def carregar_config(path: Path | None = None) -> dict:
+    """cenarios/config.yaml: `episodio_icaap` e `justificativa`."""
+    path = Path(path or config.root() / "cenarios" / "config.yaml")
+    cfg = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    if not cfg.get("episodio_icaap"):
+        raise ValueError(f"{path}: `episodio_icaap` ausente")
+    return cfg
 
 
 def carregar_episodios(path: Path | None = None) -> list[Episodio]:
@@ -82,10 +97,27 @@ def travar(choques: np.ndarray, adverso: str) -> np.ndarray:
     return np.array(saida)
 
 
-def choque(s, como, freq, tipo, ep, adverso: str | None = None, trava: bool = True):
-    """Choque acumulado dos 3 anos; com `trava` (e `adverso`), o mais adverso até o ano."""
+def travar_ano(choques: np.ndarray, adverso: str) -> np.ndarray:
+    """Trava ano a ano (séries em taxa): choque favorável vira 0; o adverso é mantido.
+
+    Não carrega o pior valor para os anos seguintes. Ano sem dado fica NaN.
+    """
+    if adverso not in ("alta", "baixa"):
+        raise ValueError(f"adverso inválido: {adverso!r}")
+    c = np.asarray(choques, float)
+    corte = np.fmax if adverso == "alta" else np.fmin
+    return np.where(np.isnan(c), np.nan, corte(c, 0.0))
+
+
+def choque(s, como, freq, tipo, ep, adverso: str | None = None, trava: bool = True,
+           tipo_choque: str = "nivel"):
+    """Choque dos 3 anos sobre t0 (`tipo`: diff|log); com `trava` (e `adverso`), por `tipo_choque`."""
+    if tipo_choque not in TIPOS_CHOQUE:
+        raise ValueError(f"tipo_choque inválido: {tipo_choque!r}")
     ch = ancora(s, como, freq, tipo, ep)
-    return travar(ch, adverso) if trava and adverso else ch
+    if not (trava and adverso):
+        return ch
+    return travar(ch, adverso) if tipo_choque == "nivel" else travar_ano(ch, adverso)
 
 
 def aplicar(base: np.ndarray, choques: np.ndarray, tipo: str, severidade: float = 1.0):
@@ -101,29 +133,3 @@ def choque_cds(embi_pb) -> np.ndarray:
 def pib_acumulado(caminho: np.ndarray) -> float:
     """Variação acumulada em %; NaN se faltar algum ano."""
     return float((np.prod(1 + np.asarray(caminho, float) / 100) - 1) * 100)
-
-
-def avaliar_ancora(
-    pib: pd.Series, base_pib, episodios, severidade: float = 1.0, adverso: str = "baixa",
-    trava: bool = True,
-) -> pd.DataFrame:
-    """PIB acumulado em 3 anos, sobre a base, para cada episódio."""
-    linhas = []
-    for ep in episodios:
-        ch = choque(pib, "media", "Q", "diff", ep, adverso, trava)
-        linhas.append(
-            {
-                "episodio": ep.id,
-                "pib_acum_estresse": pib_acumulado(aplicar(base_pib, ch, "diff", severidade)),
-                "choque_acum_pp": float(np.sum(severidade * ch)),
-            }
-        )
-    return pd.DataFrame(linhas).set_index("episodio")
-
-
-def pior_episodio(avaliacao: pd.DataFrame) -> str:
-    """Menor PIB acumulado; episódios sem PIB completo ficam de fora."""
-    validos = avaliacao["pib_acum_estresse"].dropna()
-    if validos.empty:
-        raise ValueError("nenhum episódio com PIB completo")
-    return validos.idxmin()

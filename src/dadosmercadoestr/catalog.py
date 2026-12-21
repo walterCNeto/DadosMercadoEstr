@@ -13,6 +13,7 @@ FREQUENCIAS = {"D", "W", "M", "Q", "A"}
 STATUS = {"ok", "proxy", "pendente", "historico"}
 AGREGACOES = {"fim", "media", "soma", "composta"}
 ADVERSOS = {"alta", "baixa"}
+TIPOS_CHOQUE = {"nivel", "taxa"}
 
 
 @dataclass(frozen=True)
@@ -31,6 +32,7 @@ class Indicator:
     derivada: str = ""
     agregacao_anual: str = ""
     adverso: str = ""
+    tipo_choque: str = ""
 
 
 def _expand(raw: dict) -> list[dict]:
@@ -61,7 +63,7 @@ def validate(entries: list[dict]) -> list[str]:
     seen: set[str] = set()
     for i, e in enumerate(entries):
         ref = e.get("id") or f"#{i}"
-        optional = {"nota", "derivada", "agregacao_anual", "adverso"}
+        optional = {"nota", "derivada", "agregacao_anual", "adverso", "tipo_choque"}
         if e.get("fonte") == "derivada":
             optional.add("codigo")
         missing = [k for k in known if k not in optional and k not in e]
@@ -92,6 +94,11 @@ def validate(entries: list[dict]) -> list[str]:
             errors.append(f"{ref}: adverso={adv!r} inválido {sorted(ADVERSOS)}")
         if e["icaap"] is True and not adv:
             errors.append(f"{ref}: indicador icaap exige `adverso` (alta|baixa)")
+        tc = e.get("tipo_choque")
+        if tc and tc not in TIPOS_CHOQUE:
+            errors.append(f"{ref}: tipo_choque={tc!r} inválido {sorted(TIPOS_CHOQUE)}")
+        if e["icaap"] is True and not tc:
+            errors.append(f"{ref}: indicador icaap exige `tipo_choque` (nivel|taxa)")
         if e["fonte"] == "derivada":
             if e.get("codigo") or not e.get("derivada"):
                 errors.append(f"{ref}: derivada exige `derivada` e não aceita codigo")

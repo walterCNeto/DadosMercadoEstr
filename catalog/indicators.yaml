@@ -7,6 +7,8 @@
 # catálogo (+ - * /, números e media_mensal(id), que só considera meses encerrados).
 # `horizontes: [0, 1]` gera um indicador por ano à frente (id_a0, id_a1).
 # `adverso` (alta | baixa), obrigatório nos icaap: sentido adverso do indicador no estresse.
+# `tipo_choque` (nivel | taxa), obrigatório nos icaap: trava do estresse. `nivel` = máximo acumulado
+# (choque nunca reverte); `taxa` (séries que já são variação) = trava ano a ano, sem carregar o pior.
 # `agregacao_anual` (fim | media | soma | composta): como o ano (ou bloco de 12 meses) vira um número
 # nos cenários. `composta` acumula variações % do período.
 - id: pib_real_aa
@@ -20,6 +22,7 @@
   transformacao: nivel
   icaap: true
   adverso: baixa
+  tipo_choque: taxa
   status: ok
 - id: pib_real_tri
   nome: PIB real, trimestre vs trimestre anterior (dessazonalizado)
@@ -43,6 +46,7 @@
   transformacao: nivel
   icaap: true
   adverso: alta
+  tipo_choque: nivel
   status: ok
 - id: pim
   nome: PIM-PF indústria geral, índice com ajuste sazonal
@@ -55,6 +59,7 @@
   transformacao: var_aa
   icaap: true
   adverso: baixa
+  tipo_choque: nivel
   status: ok
 - id: pmc_ampliado
   nome: PMC varejo ampliado, volume com ajuste sazonal
@@ -67,6 +72,7 @@
   transformacao: var_aa
   icaap: true
   adverso: baixa
+  tipo_choque: nivel
   status: ok
 - id: pms
   nome: PMS volume de serviços, com ajuste sazonal
@@ -79,6 +85,7 @@
   transformacao: var_aa
   icaap: true
   adverso: baixa
+  tipo_choque: nivel
   status: ok
 - id: confianca_empresarial
   nome: ICEI geral (CNI)
@@ -91,6 +98,7 @@
   transformacao: nivel
   icaap: true
   adverso: baixa
+  tipo_choque: nivel
   status: ok
   nota: ICEI/CNI no lugar da sondagem FGV (paga). Ipeadata porque o SGS 7341 só traz um ponto por trimestre.
 - id: confianca_consumidor
@@ -104,6 +112,7 @@
   transformacao: nivel
   icaap: true
   adverso: baixa
+  tipo_choque: nivel
   status: ok
   nota: ICC Fecomercio-SP no lugar da sondagem FGV (paga).
 - id: primario_rs
@@ -141,6 +150,7 @@
   transformacao: soma_12m
   icaap: true
   adverso: baixa
+  tipo_choque: nivel
   status: ok
   nota: positivo = superávit
 - id: primario_pib_sup
@@ -154,6 +164,7 @@
   transformacao: nivel
   icaap: true
   adverso: baixa
+  tipo_choque: nivel
   status: ok
   nota: positivo = superávit
 - id: dbgg_pib
@@ -167,6 +178,7 @@
   transformacao: nivel
   icaap: true
   adverso: alta
+  tipo_choque: nivel
   status: ok
 - id: balanca_comercial
   nome: Balança comercial (exportações - importações, FOB)
@@ -179,6 +191,7 @@
   transformacao: soma_12m
   icaap: true
   adverso: baixa
+  tipo_choque: nivel
   status: ok
 - id: ptax
   nome: PTAX venda, US$
@@ -191,6 +204,7 @@
   transformacao: nivel
   icaap: true
   adverso: alta
+  tipo_choque: nivel
   status: ok
 - id: ptax_media_mensal
   nome: PTAX venda, média mensal
@@ -203,6 +217,7 @@
   transformacao: nivel
   icaap: true
   adverso: alta
+  tipo_choque: nivel
   status: ok
   nota: Só meses encerrados.
 - id: ipca
@@ -216,6 +231,7 @@
   transformacao: acum_12m
   icaap: true
   adverso: alta
+  tipo_choque: taxa
   status: ok
 - id: ipca_livres
   nome: IPCA itens livres
@@ -228,6 +244,7 @@
   transformacao: acum_12m
   icaap: true
   adverso: alta
+  tipo_choque: taxa
   status: ok
 - id: igpm
   nome: IGP-M
@@ -240,6 +257,7 @@
   transformacao: acum_12m
   icaap: true
   adverso: alta
+  tipo_choque: taxa
   status: ok
 - id: selic_meta
   nome: Meta Selic
@@ -252,6 +270,7 @@
   transformacao: nivel
   icaap: true
   adverso: alta
+  tipo_choque: nivel
   status: ok
 - id: selic_diaria
   nome: Taxa Selic diária efetiva
@@ -275,6 +294,7 @@
   transformacao: nivel
   icaap: true
   adverso: alta
+  tipo_choque: nivel
   status: ok
 - id: credito_total
   nome: Saldo da carteira de crédito total
@@ -298,6 +318,7 @@
   transformacao: nivel
   icaap: true
   adverso: baixa
+  tipo_choque: nivel
   status: ok
 - id: credito_pj_pib
   nome: Crédito PJ / PIB
@@ -310,6 +331,7 @@
   transformacao: nivel
   icaap: true
   adverso: baixa
+  tipo_choque: nivel
   status: ok
 - id: credito_pf_pib
   nome: Crédito PF / PIB
@@ -322,6 +344,7 @@
   transformacao: nivel
   icaap: true
   adverso: baixa
+  tipo_choque: nivel
   status: ok
 - id: inad_pf_livres
   nome: Inadimplência PF, recursos livres
@@ -334,6 +357,7 @@
   transformacao: nivel
   icaap: true
   adverso: alta
+  tipo_choque: nivel
   status: ok
 - id: inad_pj_livres
   nome: Inadimplência PJ, recursos livres
@@ -346,6 +370,7 @@
   transformacao: nivel
   icaap: true
   adverso: alta
+  tipo_choque: nivel
   status: ok
 - id: inad_total_livres
   nome: Inadimplência total, recursos livres
@@ -358,6 +383,7 @@
   transformacao: nivel
   icaap: true
   adverso: alta
+  tipo_choque: nivel
   status: ok
 - id: ibovespa
   nome: Ibovespa (fechamento)
@@ -370,6 +396,7 @@
   transformacao: nivel
   icaap: true
   adverso: baixa
+  tipo_choque: nivel
   status: ok
 - id: embi_br
   nome: EMBI+ Risco-Brasil (JP Morgan)
@@ -382,6 +409,7 @@
   transformacao: nivel
   icaap: true
   adverso: alta
+  tipo_choque: nivel
   status: historico
   nota: 'Série congelada: INATIVA no Ipeadata, último valor em 2024-07-30. Sem substituto gratuito
     para o Brasil.'
@@ -396,6 +424,7 @@
   transformacao: nivel
   icaap: true
   adverso: alta
+  tipo_choque: nivel
   status: proxy
   nota: 'Sem CDS gratuito e EMBI+ descontinuado. Proxy FRACA: OAS ICE BofA de corporativos da América
     Latina, não é risco soberano do Brasil. FRED limita o histórico das séries ICE.'
@@ -410,6 +439,7 @@
   transformacao: var_aa
   icaap: true
   adverso: baixa
+  tipo_choque: nivel
   status: proxy
   nota: CRB é pago. IC-Br (BCB) é índice de commodities em R$, inclui efeito do câmbio.
 - id: focus_ipca
@@ -559,6 +589,7 @@
   transformacao: nivel
   icaap: true
   adverso: baixa
+  tipo_choque: taxa
   status: ok
 - id: sp500
   nome: S&P 500
@@ -571,6 +602,7 @@
   transformacao: nivel
   icaap: true
   adverso: baixa
+  tipo_choque: nivel
   status: ok
   nota: Yahoo Finance (^GSPC) com histórico desde 1990; o FRED publica só os últimos 10 anos.
 - id: fed_funds
@@ -584,6 +616,7 @@
   transformacao: nivel
   icaap: true
   adverso: alta
+  tipo_choque: nivel
   status: ok
 - id: ust10
   nome: Treasury 10 anos
@@ -596,6 +629,7 @@
   transformacao: nivel
   icaap: true
   adverso: alta
+  tipo_choque: nivel
   status: ok
 - id: vix
   nome: VIX
@@ -608,6 +642,7 @@
   transformacao: nivel
   icaap: true
   adverso: alta
+  tipo_choque: nivel
   status: ok
 - id: eurusd
   nome: EUR/USD
@@ -620,6 +655,7 @@
   transformacao: nivel
   icaap: true
   adverso: baixa
+  tipo_choque: nivel
   status: ok
   nota: 'Divulgação semanal pelo FRED: defasagem de cerca de uma semana.'
 - id: icbr_usd
@@ -633,5 +669,6 @@
   transformacao: var_aa
   icaap: true
   adverso: baixa
+  tipo_choque: nivel
   status: proxy
   nota: IC-Br (id crb) dividido pela PTAX média do mês; aproxima commodities sem o câmbio.
