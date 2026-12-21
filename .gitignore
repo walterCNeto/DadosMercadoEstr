@@ -4,6 +4,10 @@ data/*.duckdb
 !data/export/
 data/export/*
 !data/export/*.parquet
+!data/export/cenarios/
+data/export/cenarios/*
+!data/export/cenarios/*.parquet
+!data/export/cenarios/*.json
 .env
 cenarios/output/
 __pycache__/

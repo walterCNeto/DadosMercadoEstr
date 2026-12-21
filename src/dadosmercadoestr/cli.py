@@ -4,10 +4,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
+import pandas as pd
 import typer
 from dotenv import load_dotenv
 
-from . import catalog, config, log, quality, runner
+from . import catalog, config, exportacao, log, quality, runner
 from .store import Store
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
@@ -84,6 +85,22 @@ def show_log(
     typer.echo(f"{resumo} linhas_novas={df['n_novas'].sum()}")
 
 
+@app.command("export-status")
+def export_status() -> None:
+    """Exporta run_log (última rodada) e qualidade para data/export (para o app)."""
+    with Store(config.db_path()) as store:
+        run_log = store.run_log(True)
+        csv = config.data_dir() / "quality_report.csv"
+        if csv.exists():
+            qualidade = pd.read_csv(csv, dtype={"date": str, "detail": str})
+        else:
+            qualidade = quality.report(catalog.load(), store, csv)
+    for nome, gravou in exportacao.exportar_status(run_log, qualidade, config.export_dir()).items():
+        typer.echo(f"{nome}: {'gravado' if gravou else 'sem mudanças'}")
+    if run_log.empty:
+        typer.echo("run_log vazio: nada a exportar")
+
+
 @app.command("validate-catalog")
 def validate_catalog() -> None:
     """Valida catalog/indicators.yaml."""
@@ -122,6 +139,11 @@ def gerar_cenarios(
         True, "--trava/--no-trava",
         help="choque acumulado = o mais adverso já atingido no episódio (premissa conservadora)",
     ),
+    exportar: bool = typer.Option(
+        False, "--exportar",
+        help="grava cenarios_latest.parquet, metadados_latest.json e episodios_latest.parquet "
+             "em data/export/cenarios (só se o conteúdo mudou)",
+    ),
 ) -> None:
     """Gera a tabela ICAAP, as satélites e a figura em cenarios/output."""
     from .cenarios import saida  # matplotlib só quando preciso
@@ -147,6 +169,10 @@ def gerar_cenarios(
         ", ".join(f"{k} ({r:.2f})" for k, r in res.estresse.por_replay) or "nenhum"))
     for caminho in res.arquivos:
         typer.echo(str(caminho))
+    if exportar:
+        pasta = config.export_dir() / "cenarios"
+        for nome, gravou in exportacao.exportar_cenarios(res, pasta).items():
+            typer.echo(f"{pasta / nome}: {'gravado' if gravou else 'sem mudanças'}")
 
 
 @cenarios_app.command("listar-episodios")

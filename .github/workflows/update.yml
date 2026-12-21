@@ -34,9 +34,19 @@ jobs:
         continue-on-error: true
         run: dme update --all --strict
 
+      # cenários 2027-2029 (episódio do config.yaml) para o app; não bloqueia o commit dos dados
+      - name: Gera e exporta os cenários
+        id: cenarios
+        continue-on-error: true
+        run: dme cenarios gerar --exportar
+
       - name: Exporta o run_log da rodada
         if: always()
         run: dme log --last --out data/run_log.csv
+
+      - name: Exporta run_log e qualidade para o app
+        if: always()
+        run: dme export-status
 
       - run: pytest -m "not live"
 
@@ -61,7 +71,7 @@ jobs:
           dme export --all --vintages
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/export/*.parquet
+          git add data/export/*.parquet data/export/cenarios/*
           if git diff --cached --quiet; then
             echo "sem mudanças"
           else
@@ -71,7 +81,7 @@ jobs:
           fi
 
       - name: Sinaliza séries com falha
-        if: steps.update.outcome == 'failure'
+        if: steps.update.outcome == 'failure' || steps.cenarios.outcome == 'failure'
         run: |
-          echo "::error::uma ou mais séries falharam; veja o log do passo 'Atualiza as séries'"
+          echo "::error::série ou cenário com falha; veja o log dos passos 'Atualiza as séries' e 'Gera e exporta os cenários'"
           exit 1
