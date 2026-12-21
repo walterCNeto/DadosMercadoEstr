@@ -34,7 +34,7 @@ pytest -m live -s                # baixa 12 meses de cada série
   Nova linha só quando a data é nova ou o valor mudou.
 - A carga inicial vai de 2000 em diante (ou o que a fonte tiver). Depois, cada update re-baixa a
   janela de revisão: diária 30 dias, mensal 90 dias, trimestral 2 anos.
-- `data/export/*.parquet` é a única parte versionada de `data/`. Se o banco não tem uma série, o
+- `data/export/*.parquet` e `data/export/cenarios/` são a única parte versionada de `data/`. Se o banco não tem uma série, o
   `update` a reconstrói do parquet, preservando as vintages (é assim que o CI funciona).
   O commit do CI supõe parquets gerados com `--vintages`.
 - O CI é o dono de `data/export`: não commite exports locais. Um banco local já populado não
@@ -71,7 +71,13 @@ Códigos, unidades e notas em [`catalog/indicators.yaml`](catalog/indicators.yam
 dme cenarios listar-episodios
 dme cenarios gerar                                   # episódio do config.yaml, severidade 1.0
 dme cenarios gerar --severidade 1.5 --episodio gfc_2008
+dme cenarios gerar --exportar                        # também grava data/export/cenarios (app)
 ```
+
+O cálculo é `dadosmercadoestr.cenarios.nucleo.gerar(dados, episodio, severidade)`, função pura:
+recebe `{id: DataFrame(date, value[, vintage_ts])}` (os parquets de `data/export`), não usa DuckDB,
+rede nem matplotlib e devolve o `Resultado`. A CLI só lê o store, chama essa função e grava os
+arquivos; o app chama a mesma função.
 
 Saídas em `cenarios/output/` (não versionadas): `cenarios_AAAAMMDD.xlsx` (abas `cenarios`,
 `metadados`, `episodios`, `satelites`), `.csv`, `.png` e `satelites.csv`.
@@ -117,6 +123,46 @@ Saídas em `cenarios/output/` (não versionadas): `cenarios_AAAAMMDD.xlsx` (abas
   choque favorável vira 0 e o pior valor não é carregado. Documentadas na aba `metadados`.
 - **`cds_5a`:** choque = Δ `embi_br` do episódio (p.b.) / 100 somado à base.
 
+## App
+
+App Streamlit de acompanhamento em `app/`, que lê **somente** `data/export/` (parquets e JSON
+versionados pelo CI; sem DuckDB e sem rede) e, para as unidades e o status das séries, os YAML
+`catalog/` e `cenarios/`. Cache de 1 hora (`st.cache_data(ttl=3600)`).
+
+```powershell
+pip install -r requirements.txt
+streamlit run app/streamlit_app.py
+```
+
+| Página | Conteúdo |
+|---|---|
+| Painel | cartões por bloco (Brasil/Externo): último valor, data, Δ mês e Δ 12m, sparkline de 24 meses e status de atraso por frequência (verde até 75% do limite de `quality.STALE_DAYS`, amarelo até o limite, vermelho acima) |
+| Série | até 4 séries, eixo esquerdo/direito por série, período, CSV e, quando há revisão, toggle de vintages |
+| Focus | evolução da mediana (ou Top 5) para 2027/2028/2029: IPCA, PIB, Selic e câmbio |
+| Cenários | tabela ICAAP base × estresse, figura, seletor de episódio, severidade 0,5–2,0 e trava; abas de sensibilidade (4 episódios) e premissas/metadados; recalcula com `nucleo.gerar` |
+| Qualidade | `run_log` da última rodada, séries com falha ou atraso e outliers |
+
+Arquivos que o CI grava em `data/export/` para o app (só reescritos se o conteúdo mudou):
+`cenarios/cenarios_latest.parquet`, `cenarios/metadados_latest.json`,
+`cenarios/episodios_latest.parquet`, `run_log_latest.parquet` e `quality_latest.parquet`
+(`dme cenarios gerar --exportar` e `dme export-status`). O `gerado_em` do JSON não conta como
+mudança. O `run_log` e o relatório de qualidade mudam a cada rodada, então o CI commita ambos
+todo dia.
+
+### Deploy no Streamlit Cloud
+
+1. Rode o workflow `update` uma vez (Actions → update → Run workflow), para o CI gravar em
+   `data/export` as séries novas do catálogo e os arquivos acima. Sem isso a página Cenários avisa
+   quais séries faltam e as de Qualidade mostram que o export ainda não existe.
+2. Em share.streamlit.io, **Create app** → repositório do projeto, branch `main`, **Main file path**
+   `app/streamlit_app.py`; em *Advanced settings*, Python 3.11.
+3. O Cloud instala o `requirements.txt` da raiz (não o `pyproject.toml`): o app não instala o
+   pacote, ele põe `src/` no `sys.path`. O tema está em `.streamlit/config.toml`.
+4. A cada commit do CI o Cloud reinicia o app; sem reinício, o cache expira em 1 hora.
+
+Testes do app: `pytest tests/test_app.py` (`streamlit.testing.AppTest` com dados sintéticos de
+`tests/sintetico.py`).
+
 ## Limitações
 
 - `embi_br`: série congelada, inativa no Ipeadata desde julho/2024 (`status: historico`).
@@ -129,4 +175,6 @@ Saídas em `cenarios/output/` (não versionadas): `cenarios_AAAAMMDD.xlsx` (abas
 ## CI
 
 `.github/workflows/update.yml` roda diariamente às 12:30 UTC. Requer o secret `FRED_API_KEY`
-(sem ele, usa o fallback em CSV).
+(sem ele, usa o fallback em CSV). Depois do `dme update --all` ele roda `dme cenarios gerar
+--exportar` (falha não bloqueia o commit dos dados, mas marca o job como falho) e
+`dme export-status`, e commita `data/export` (parquets de séries e arquivos do app).

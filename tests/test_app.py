@@ -1,0 +1,218 @@
+"""App Streamlit: cada página carrega com dados sintéticos (streamlit.testing.AppTest)."""
+
+import shutil
+import sys
+from datetime import date
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+pytest.importorskip("streamlit")
+pytest.importorskip("plotly")
+from streamlit.testing.v1 import AppTest  # noqa: E402
+
+REPO = Path(__file__).resolve().parents[1]
+APP = REPO / "app"
+sys.path.insert(0, str(APP))
+
+from dadosmercadoestr import exportacao  # noqa: E402
+from dadosmercadoestr.cenarios import nucleo  # noqa: E402
+
+import comum  # noqa: E402
+
+TIMEOUT = 180
+
+
+def _pagina(nome: str) -> AppTest:
+    return AppTest.from_file(str(APP / nome), default_timeout=TIMEOUT)
+
+
+def _sem_excecao(at: AppTest) -> AppTest:
+    assert not at.exception, [e.value for e in at.exception]
+    return at
+
+
+def _br(txt: str) -> float:
+    return float(txt.replace(".", "").replace(",", ".").replace("—", "nan"))
+
+
+@pytest.fixture(scope="module")
+def raiz_app(raiz_sintetica, tmp_path_factory):
+    """Raiz sintética com os exports do CI (cenários, run_log e qualidade)."""
+    raiz = tmp_path_factory.mktemp("app") / "raiz"
+    shutil.copytree(raiz_sintetica, raiz)
+    export = raiz / "data" / "export"
+    dados = {p.stem: pd.read_parquet(p) for p in export.glob("*.parquet")}
+    exportacao.exportar_cenarios(nucleo.gerar(dados), export / "cenarios")
+    run_log = pd.DataFrame({
+        "run_ts": pd.Timestamp("2026-12-18 12:30"), "indicator_id": ["ipca", "ptax", "vix"],
+        "status": ["ok", "falha", "vazio"], "n_novas": [3, 0, 0],
+        "erro": [None, "timeout na fonte", None], "duracao_s": [0.5, 3.0, 0.2]})
+    quali = pd.DataFrame({
+        "indicator_id": ["ptax", "ipca", "vix", "selic_diaria"],
+        "status": ["ok", "ok", "ok", "ok"], "check": ["stale", "outlier", "gap", "sem_dados"],
+        "date": ["2026-01-02", "2026-03-01", "2026-02-01", None], "value": [5.1, 9.9, 20.0, None],
+        "detail": ["350 dias (limite 10)", "z=6.200", "60 dias desde 2025-12-01", ""]})
+    exportacao.exportar_status(run_log, quali, export)
+    return raiz
+
+
+@pytest.fixture
+def com_dados(raiz_app, monkeypatch):
+    monkeypatch.setenv("DME_HOME", str(raiz_app))
+    return raiz_app
+
+
+@pytest.fixture
+def sem_dados(tmp_path, monkeypatch):
+    """Raiz com o catálogo, mas sem nenhum parquet (CI ainda não rodou)."""
+    raiz = tmp_path / "vazia"
+    shutil.copytree(REPO / "catalog", raiz / "catalog")
+    shutil.copytree(REPO / "cenarios", raiz / "cenarios", ignore=shutil.ignore_patterns("output"))
+    monkeypatch.setenv("DME_HOME", str(raiz))
+    return raiz
+
+
+# ---------------------------------------------------------------- formatação e cartões
+def test_formatacao_pt_br():
+    assert comum.num(1234567.8912) == "1.234.567,891"
+    assert comum.num(-0.5) == "-0,500" and comum.num(2, 3, True) == "+2,000"
+    assert comum.num(float("nan")) == "—" and comum.num(None) == "—"
+    assert comum.data_pt("2026-03-15") == "15/03/2026"
+    assert comum.data_pt("2026-03-01", "M") == "03/2026"
+    assert comum.data_pt("2026-04-01", "Q") == "2º tri/2026"
+
+
+def test_variacoes_e_frescor():
+    idx = pd.date_range("2024-01-01", "2026-06-01", freq="MS")
+    s = pd.Series(np.arange(len(idx), dtype=float) + 100, index=idx)
+    assert comum.variacao(s, "M", "índice", 1)[0] == "+0,781%"            # 129/128
+    assert comum.variacao(s, "M", "% a.a.", 12)[0] == "+12,000 p.p."
+    assert comum.variacao(s, "Q", "%", 1) == ("n/d", None)                # Δ mês não existe p/ trimestral
+    cruza = s - 110                                                       # tem negativos: diferença
+    assert comum.variacao(cruza, "M", "R$ milhões", 1)[0] == "+1,000 R$ milhões"
+    curta = s.iloc[-3:]
+    assert comum.variacao(curta, "M", "%", 12) == ("n/d", None)           # sem referência
+    hoje = date(2026, 7, 1)
+    assert comum.frescor("M", pd.Timestamp("2026-06-01"), "ok", hoje)[0] == "verde"      # 30 d
+    assert comum.frescor("M", pd.Timestamp("2026-03-15"), "ok", hoje)[0] == "amarelo"    # 108 d
+    assert comum.frescor("M", pd.Timestamp("2026-01-01"), "ok", hoje)[0] == "vermelho"   # 181 d
+    assert comum.frescor("M", pd.Timestamp("2020-01-01"), "historico", hoje)[0] == "cinza"
+    assert comum.sparkline(s).startswith("<svg") and comum.sparkline(s.iloc[:1]) == ""
+
+
+# ---------------------------------------------------------------- páginas com dados
+def test_entrada_carrega_o_painel(com_dados):
+    at = _sem_excecao(_pagina("streamlit_app.py").run())
+    assert at.title[0].value == "Painel"
+
+
+def test_painel(com_dados):
+    at = _sem_excecao(_pagina("pages/painel.py").run())
+    assert [m.label for m in at.metric] == ["Em dia", "Atenção", "Atrasadas", "Encerradas"]
+    assert len(at.tabs) == 2
+    grades = [m.value for m in at.markdown if 'class="grade"' in m.value]
+    assert len(grades) == 2  # BRA e EXT
+    html = "".join(grades)
+    assert html.count('class="cartao"') >= 30 and "<svg" in html and "Δ 12m" in html
+    assert "focus_" not in html and "Focus" not in html
+    assert sum(int(m.value) for m in at.metric) == html.count('class="cartao"')
+
+
+def test_serie(com_dados):
+    at = _sem_excecao(_pagina("pages/serie.py").run())
+    assert len(at.get("plotly_chart")) == 1
+    assert at.multiselect[0].value == ["ipca"]
+    assert [t.label for t in at.toggle] == ["Mostrar vintages (revisões)"]  # ipca tem revisões
+    # duas séries de unidades diferentes: dois seletores de eixo; a segunda vai para o direito
+    at.multiselect[0].set_value(["ipca", "ptax"]).run()
+    _sem_excecao(at)
+    assert [r.value for r in at.radio if r.label.endswith("(ptax)")] == ["Direito"]
+    fig = at.get("plotly_chart")[0].proto.spec
+    assert '"yaxis2"' in fig
+    # vintages ligadas: tabela de revisões e CSV com vintages
+    at.toggle[0].set_value(True).run()
+    _sem_excecao(at)
+    assert any("Revisões no período" in m.value for m in at.markdown)
+    assert len(at.dataframe) == 1
+    assert len(at.get("download_button")) == 1
+    # período personalizado
+    at.radio[-1].set_value("Personalizado").run()
+    _sem_excecao(at)
+
+
+def test_serie_limita_a_quatro(com_dados):
+    at = _pagina("pages/serie.py").run()
+    assert at.multiselect[0].proto.max_selections == 4
+
+
+def test_focus(com_dados):
+    at = _sem_excecao(_pagina("pages/focus.py").run())
+    assert len(at.get("plotly_chart")) == 4
+    assert at.multiselect[0].value == [2027, 2028, 2029]
+    fig = at.get("plotly_chart")[0].proto.spec
+    assert fig.count('"name":"2027"') == 1 and fig.count('"name":"2029"') == 1
+    at.radio[0].set_value("Mediana Top 5").run()
+    _sem_excecao(at)
+    assert len(at.get("plotly_chart")) == 4
+    at.select_slider[0].set_value("Tudo").run()
+    _sem_excecao(at)
+
+
+def test_cenarios_igual_ao_nucleo_e_responde_aos_controles(com_dados):
+    at = _sem_excecao(_pagina("pages/cenarios.py").run())
+    assert not at.error
+    assert [t.label for t in at.tabs] == ["Base × estresse", "Sensibilidade", "Premissas e metadados"]
+    assert at.selectbox[0].value == "recessao_2014" and at.slider[0].value == 1.0
+    assert (at.slider[0].min, at.slider[0].max) == (0.5, 2.0)
+    tabela = at.dataframe[0].value
+    dados = {p.stem: pd.read_parquet(p) for p in (com_dados / "data" / "export").glob("*.parquet")}
+    esperado = nucleo.gerar(dados).tabela
+    obtido = np.array([[_br(v) for v in tabela[f"{a} {c}"]] for a in (2027, 2028, 2029)
+                       for c in ("base", "estresse")]).T
+    ref = esperado[[f"{a}_{c}" for a in (2027, 2028, 2029) for c in ("base", "estresse")]].to_numpy(float)
+    assert np.allclose(obtido, ref, atol=1e-3, equal_nan=True)
+    assert len(at.get("plotly_chart")) == 2  # figura base × estresse e barras da sensibilidade
+    assert len(at.dataframe) == 3  # tabela, sensibilidade, satélites
+    assert len(at.dataframe[1].value) == 5  # base + 4 episódios
+
+    # severidade 2,0 e outro episódio mudam o estresse, nunca a base
+    at.slider[0].set_value(2.0).run()
+    at.selectbox[0].set_value("gfc_2008").run()
+    _sem_excecao(at)
+    t2 = at.dataframe[0].value
+    assert list(t2["2027 base"]) == list(tabela["2027 base"])
+    assert list(t2["2029 estresse"]) != list(tabela["2029 estresse"])
+    sens = at.dataframe[1].value
+    assert list(sens["Escolhido"]).count("sim") == 1 and sens.set_index("Episódio").loc["gfc_2008", "Escolhido"] == "sim"
+
+
+def test_cenarios_premissas(com_dados):
+    at = _sem_excecao(_pagina("pages/cenarios.py").run())
+    campos = at.table[0].value.index
+    assert "severidade" in campos and "trava de adversidade" in campos
+    assert any("Última exportação do CI" in c.value for c in at.caption)
+
+
+def test_qualidade(com_dados):
+    at = _sem_excecao(_pagina("pages/qualidade.py").run())
+    assert [m.value for m in at.metric] == ["3", "1", "1", "1", "0", "3"]
+    erros = at.dataframe[0].value
+    assert set(erros["Status"]) == {"falha", "vazio"} and "timeout na fonte" in set(erros["Erro"])
+    assert len(at.dataframe) >= 3  # problemas, atraso, outliers (+ run_log e lacunas nos expanders)
+    atraso = next(d.value for d in at.dataframe if "Última data" in d.value.columns)
+    assert any("ptax" in s for s in atraso["Série"])
+
+
+# ---------------------------------------------------------------- sem dados (CI ainda não rodou)
+@pytest.mark.parametrize("pagina", ["painel", "serie", "focus", "qualidade"])
+def test_paginas_sem_dados_nao_quebram(sem_dados, pagina):
+    at = _sem_excecao(_pagina(f"pages/{pagina}.py").run())
+    assert at.info or pagina == "painel"
+
+
+def test_cenarios_sem_dados_avisa(sem_dados):
+    at = _sem_excecao(_pagina("pages/cenarios.py").run())
+    assert at.error and "Sem dados em data/export" in at.error[0].value
