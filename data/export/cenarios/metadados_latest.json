@@ -1,0 +1,318 @@
+{
+ "gerado_em": "2026-12-21",
+ "anos": [
+  2027,
+  2028,
+  2029
+ ],
+ "episodio": {
+  "id": "recessao_2014",
+  "nome": "Recessão brasileira",
+  "inicio": "2014-10",
+  "fim": "2017-09"
+ },
+ "severidade": 1.0,
+ "trava": true,
+ "data_focus": "2026-12-18",
+ "vintage": "2026-12-21 14:41:09.371947",
+ "spread_divida": 1.7694223324994656,
+ "justificativa": "A recessão de 2014-2017 é um choque doméstico de atividade e renda, o canal por onde o estresse chega à carteira de crédito: é o episódio de maior queda acumulada do PIB sobre a base (-5,7% em 3 anos, rodada de 2026-12-21), com desemprego em 11,6% em 2029 (base 5,6%; piso conservador: base + Δ realizado no episódio) e câmbio a 9,1 (base 5,6), e dispara inadimplência de PF e PJ. Não é o mais severo em todas as dimensões: Selic e inadimplência de PJ são maiores nos episódios de 2001 e de 2020 (a janela da covid inclui o ciclo de alta de juros de 2021-22, que reage à inflação pós-pandemia e não à recessão; 2001-2004 é um choque de confiança com outro regime monetário e PIB acumulado de apenas -0,3%). Esses episódios ficam na aba `episodios` como sensibilidade. Os valores de PIB acumulado de cada episódio vêm de choques por ano, com a trava ano a ano nas séries em taxa.",
+ "por_replay": [
+  {
+   "indicador": "pim",
+   "r2": 0.14921106484327562
+  },
+  {
+   "indicador": "pmc_ampliado",
+   "r2": 0.20923245858722228
+  },
+  {
+   "indicador": "confianca_empresarial",
+   "r2": 0.06949392514516062
+  },
+  {
+   "indicador": "confianca_consumidor",
+   "r2": 0.025303589137819715
+  }
+ ],
+ "campos": [
+  {
+   "campo": "gerado em",
+   "valor": "2026-12-21"
+  },
+  {
+   "campo": "data do Focus",
+   "valor": "2026-12-18"
+  },
+  {
+   "campo": "vintage mais recente dos dados",
+   "valor": "2026-12-21 14:41:09.371947"
+  },
+  {
+   "campo": "episódio",
+   "valor": "recessao_2014: Recessão brasileira"
+  },
+  {
+   "campo": "janela",
+   "valor": "2014-10 a 2017-09"
+  },
+  {
+   "campo": "escolha",
+   "valor": "cenarios/config.yaml: episodio_icaap"
+  },
+  {
+   "campo": "justificativa do episódio",
+   "valor": "A recessão de 2014-2017 é um choque doméstico de atividade e renda, o canal por onde o estresse chega à carteira de crédito: é o episódio de maior queda acumulada do PIB sobre a base (-5,7% em 3 anos, rodada de 2026-12-21), com desemprego em 11,6% em 2029 (base 5,6%; piso conservador: base + Δ realizado no episódio) e câmbio a 9,1 (base 5,6), e dispara inadimplência de PF e PJ. Não é o mais severo em todas as dimensões: Selic e inadimplência de PJ são maiores nos episódios de 2001 e de 2020 (a janela da covid inclui o ciclo de alta de juros de 2021-22, que reage à inflação pós-pandemia e não à recessão; 2001-2004 é um choque de confiança com outro regime monetário e PIB acumulado de apenas -0,3%). Esses episódios ficam na aba `episodios` como sensibilidade. Os valores de PIB acumulado de cada episódio vêm de choques por ano, com a trava ano a ano nas séries em taxa."
+  },
+  {
+   "campo": "outros episódios",
+   "valor": "aba `episodios`: sensibilidade (PIB acumulado e variáveis-chave em 2029)"
+  },
+  {
+   "campo": "severidade",
+   "valor": 1.0
+  },
+  {
+   "campo": "trava de adversidade",
+   "valor": "LIGADA (--trava)"
+  },
+  {
+   "campo": "premissa conservadora (trava, tipo_choque=nivel)",
+   "valor": "o choque acumulado em cada ano é o mais adverso já atingido até aquele ponto do episódio (máximo para adverso=alta, mínimo para baixa, partindo de zero em t0): o estresse nunca reverte para o lado favorável, mesmo que a série se recupere dentro da janela"
+  },
+  {
+   "campo": "trava ano a ano (tipo_choque=taxa)",
+   "valor": "séries que já são variação (PIB, IPCA, IPCA livres, IGP-M, PIB EUA): em cada ano, choque no sentido favorável vira 0 e o adverso é mantido, sem carregar o pior valor para os anos seguintes"
+  },
+  {
+   "campo": "âncora do choque",
+   "valor": "choque(t) = valor do episódio em t − valor em t0 (bloco de 12 meses imediatamente anterior ao início da janela; para séries de fim de período, o valor em t0), em diferença (taxas, pp, spreads) ou em log (níveis); sem tendência pré-episódio. Para séries em taxa a âncora é a taxa dos 12 meses anteriores à janela (IPCA, IGP-M: acumulada)"
+  },
+  {
+   "campo": "drivers",
+   "valor": "recebem o choque do episódio: pib_real_aa, ipca, selic_meta, ptax, embi_br, cds_5a, ibovespa, sp500, vix, ust10, fed_funds, eurusd, pib_eua, crb, primario_pib_sup, balanca_comercial. Todo indicador com satélite é projetado pela mesma equação da base sobre o macro trimestral estressado (PIB, IPCA, Selic, câmbio e, nas inadimplências, o desemprego já estressado). Sem satélite e sem driver: NaN sinalizado"
+  },
+  {
+   "campo": "piso conservador",
+   "valor": "inad_pf_livres, inad_pj_livres, inad_total_livres, desemprego, igpm: estresse = mais adverso, ano a ano, entre o satélite com drivers estressados e a base + Δ realizado no episódio (âncora em t0, com trava); os dois caminhos estão nas linhas `piso conservador` abaixo"
+  },
+  {
+   "campo": "R² baixo",
+   "valor": "satélite com R² < 0.30: o estresse é o replay do episódio (base + Δ realizado, como um driver) e o satélite só vale na base; lista abaixo"
+  },
+  {
+   "campo": "adverso neutro",
+   "valor": "endividamento_pf_renda, credito_total_pib, credito_pj_pib e credito_pf_pib não têm sentido adverso definido: sem trava no replay e fora da checagem de lado favorável"
+  },
+  {
+   "campo": "cds_5a",
+   "valor": "premissa: choque = Δ do EMBI+ Brasil no episódio (p.b.) / 100 somado à base (o proxy do FRED não cobre os episódios); EMBI+ tem série encerrada em 2024-07"
+  },
+  {
+   "campo": "primário e balança",
+   "valor": "primario_pib_sup (% PIB, + = superávit) e balanca_comercial são drivers: replay do episódio (tipo nivel, com trava). primario_rs_sup (R$) = % PIB estressado × PIB nominal estressado (PIB real × (1+IPCA)), pela identidade existente"
+  },
+  {
+   "campo": "DBGG",
+   "valor": "identidade d(t) = d(t-1)(1+i)/((1+π)(1+g)) − primário(t), i = Selic média do ano (média dos 4 fins de trimestre) − s, π = IPCA, g = PIB real, primário em % PIB (+ = superávit); ponto de partida = DBGG do Focus no ano corrente. s (juro implícito) é calibrado por mínimos quadrados para a identidade reproduzir o Focus na base (2027–29) e é o mesmo no estresse, que usa o primário estressado. Na base a tabela mantém o Focus; a identidade é a checagem"
+  },
+  {
+   "campo": "base",
+   "valor": "Focus (mediana da última pesquisa, sem reagregação) para IPCA, PIB, Selic, câmbio, primário, DBGG e balança comercial; demais: satélites trimestrais"
+  },
+  {
+   "campo": "satélites",
+   "valor": "OLS trimestral, até 2 regressores macro (PIB a/a, Selic, IPCA, câmbio; desemprego nas inadimplências) + defasagem, por AICc, descartando equações com sinal contrário ao `sinais_esperados` do catálogo; projeção trimestral anualizada pelo critério de agregação"
+  },
+  {
+   "campo": "trajetória macro trimestral",
+   "valor": "realizado até o 3º tri do ano corrente; depois, Selic e câmbio interpolados entre os fins de ano (Focus na base, estressados no estresse) e PIB a/a e IPCA repartidos em trimestres iguais, fechando no valor anual"
+  },
+  {
+   "campo": "piso conservador: inad_pf_livres (2027/2028/2029)",
+   "valor": "satélite [7.817, 7.744, 7.638] | base + Δ episódio [7.675, 7.762, 7.383] | estresse [7.817, 7.762, 7.638] (mais adverso dos dois)"
+  },
+  {
+   "campo": "piso conservador: inad_pj_livres (2027/2028/2029)",
+   "valor": "satélite [4.957, 5.342, 5.450] | base + Δ episódio [5.219, 6.371, 6.161] | estresse [5.219, 6.371, 6.161] (mais adverso dos dois)"
+  },
+  {
+   "campo": "piso conservador: inad_total_livres (2027/2028/2029)",
+   "valor": "satélite [6.796, 6.851, 6.725] | base + Δ episódio [6.774, 7.303, 6.923] | estresse [6.796, 7.303, 6.923] (mais adverso dos dois)"
+  },
+  {
+   "campo": "piso conservador: desemprego (2027/2028/2029)",
+   "valor": "satélite [6.597, 8.749, 9.599] | base + Δ episódio [6.567, 9.541, 11.584] | estresse [6.597, 9.541, 11.584] (mais adverso dos dois)"
+  },
+  {
+   "campo": "piso conservador: igpm (2027/2028/2029)",
+   "valor": "satélite [8.998, 5.607, 2.796] | base + Δ episódio [10.234, 11.396, 4.604] | estresse [10.234, 11.396, 4.604] (mais adverso dos dois)"
+  },
+  {
+   "campo": "satélites com R² < 0.30: estresse por replay do episódio",
+   "valor": "pim (R² 0.15), pmc_ampliado (R² 0.21), confianca_empresarial (R² 0.07), confianca_consumidor (R² 0.03)"
+  },
+  {
+   "campo": "DBGG: juro implícito = Selic média − s; s (p.p.)",
+   "valor": "1.769"
+  },
+  {
+   "campo": "DBGG 2027: identidade na base vs Focus (% PIB)",
+   "valor": "identidade 88.122 | Focus 88.054 | diferença +0.068 p.p."
+  },
+  {
+   "campo": "DBGG 2028: identidade na base vs Focus (% PIB)",
+   "valor": "identidade 91.729 | Focus 91.892 | diferença -0.163 p.p."
+  },
+  {
+   "campo": "DBGG 2029: identidade na base vs Focus (% PIB)",
+   "valor": "identidade 94.211 | Focus 94.127 | diferença +0.084 p.p."
+  }
+ ],
+ "satelites": [
+  {
+   "indicador": "desemprego",
+   "regressores": "pib lag",
+   "n": 57,
+   "r2": 0.9606038214819643,
+   "sinais": "- +",
+   "esperados": "pib:-",
+   "descartadas": 0
+  },
+  {
+   "indicador": "pim",
+   "regressores": "pib cambio lag",
+   "n": 97,
+   "r2": 0.14921106484327562,
+   "sinais": "+ - -",
+   "esperados": "",
+   "descartadas": 0
+  },
+  {
+   "indicador": "pmc_ampliado",
+   "regressores": "pib cambio lag",
+   "n": 93,
+   "r2": 0.20923245858722228,
+   "sinais": "+ - -",
+   "esperados": "",
+   "descartadas": 0
+  },
+  {
+   "indicador": "pms",
+   "regressores": "pib ipca lag",
+   "n": 61,
+   "r2": 0.4337670340238886,
+   "sinais": "+ + -",
+   "esperados": "",
+   "descartadas": 0
+  },
+  {
+   "indicador": "confianca_empresarial",
+   "regressores": "pib lag",
+   "n": 65,
+   "r2": 0.06949392514516062,
+   "sinais": "+ -",
+   "esperados": "",
+   "descartadas": 0
+  },
+  {
+   "indicador": "confianca_consumidor",
+   "regressores": "pib",
+   "n": 106,
+   "r2": 0.025303589137819715,
+   "sinais": "+",
+   "esperados": "",
+   "descartadas": 0
+  },
+  {
+   "indicador": "ipca_livres",
+   "regressores": "ipca cambio",
+   "n": 106,
+   "r2": 0.7784898531926183,
+   "sinais": "+ -",
+   "esperados": "",
+   "descartadas": 0
+  },
+  {
+   "indicador": "igpm",
+   "regressores": "selic ipca lag",
+   "n": 106,
+   "r2": 0.5063214548874919,
+   "sinais": "- + +",
+   "esperados": "",
+   "descartadas": 0
+  },
+  {
+   "indicador": "endividamento_pf_renda",
+   "regressores": "pib ipca lag",
+   "n": 86,
+   "r2": 0.9962564621856793,
+   "sinais": "+ + +",
+   "esperados": "",
+   "descartadas": 0
+  },
+  {
+   "indicador": "credito_total_pib",
+   "regressores": "selic cambio lag",
+   "n": 106,
+   "r2": 0.9953127268630779,
+   "sinais": "- + +",
+   "esperados": "",
+   "descartadas": 0
+  },
+  {
+   "indicador": "credito_pj_pib",
+   "regressores": "cambio lag",
+   "n": 78,
+   "r2": 0.962855444873178,
+   "sinais": "+ +",
+   "esperados": "",
+   "descartadas": 0
+  },
+  {
+   "indicador": "credito_pf_pib",
+   "regressores": "selic lag",
+   "n": 78,
+   "r2": 0.9973805355239485,
+   "sinais": "- +",
+   "esperados": "",
+   "descartadas": 0
+  },
+  {
+   "indicador": "crb",
+   "regressores": "ipca cambio lag",
+   "n": 105,
+   "r2": 0.3362138093076238,
+   "sinais": "+ + +",
+   "esperados": "",
+   "descartadas": 0
+  },
+  {
+   "indicador": "inad_pf_livres",
+   "regressores": "selic ipca lag",
+   "n": 58,
+   "r2": 0.9252020858334481,
+   "sinais": "+ - +",
+   "esperados": "selic:+ pib:- desemprego:+",
+   "descartadas": 11
+  },
+  {
+   "indicador": "inad_pj_livres",
+   "regressores": "selic lag",
+   "n": 58,
+   "r2": 0.9580021402908336,
+   "sinais": "+ +",
+   "esperados": "selic:+ pib:- desemprego:+",
+   "descartadas": 8
+  },
+  {
+   "indicador": "inad_total_livres",
+   "regressores": "selic lag",
+   "n": 58,
+   "r2": 0.9556787530403096,
+   "sinais": "+ +",
+   "esperados": "selic:+ pib:- desemprego:+",
+   "descartadas": 9
+  }
+ ]
+}
