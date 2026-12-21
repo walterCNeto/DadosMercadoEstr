@@ -5,6 +5,7 @@ data/*.duckdb
 data/export/*
 !data/export/*.parquet
 .env
+cenarios/output/
 __pycache__/
 *.egg-info/
 .pytest_cache/

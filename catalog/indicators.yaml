@@ -6,6 +6,15 @@
 # Derivadas (`fonte: derivada`, sem `codigo`): `derivada` é uma expressão sobre ids do
 # catálogo (+ - * /, números e media_mensal(id), que só considera meses encerrados).
 # `horizontes: [0, 1]` gera um indicador por ano à frente (id_a0, id_a1).
+# `adverso` (alta | baixa | neutro), obrigatório nos icaap: sentido adverso do indicador no estresse;
+# `neutro` = sem sentido adverso definido (fora da trava e da checagem de lado favorável).
+# `sinais_esperados` (opcional): mapa regressor -> '+' | '-' (pib, selic, ipca, cambio, desemprego) da
+# equação satélite; equação com sinal violado é descartada na seleção por AICc. `desemprego` só entra
+# como regressor (2º estágio, já estressado) nos indicadores que o declaram aqui.
+# `tipo_choque` (nivel | taxa), obrigatório nos icaap: trava do estresse. `nivel` = máximo acumulado
+# (choque nunca reverte); `taxa` (séries que já são variação) = trava ano a ano, sem carregar o pior.
+# `agregacao_anual` (fim | media | soma | composta): como o ano (ou bloco de 12 meses) vira um número
+# nos cenários. `composta` acumula variações % do período.
 - id: pib_real_aa
   nome: PIB real, trimestre vs mesmo trimestre do ano anterior
   bloco: BRA
@@ -13,8 +22,11 @@
   codigo: t/5932/n1/all/v/6561/c11255/90707
   frequencia: Q
   unidade: '%'
+  agregacao_anual: media
   transformacao: nivel
   icaap: true
+  adverso: baixa
+  tipo_choque: taxa
   status: ok
 - id: pib_real_tri
   nome: PIB real, trimestre vs trimestre anterior (dessazonalizado)
@@ -23,6 +35,7 @@
   codigo: t/5932/n1/all/v/6564/c11255/90707
   frequencia: Q
   unidade: '%'
+  agregacao_anual: media
   transformacao: nivel
   icaap: false
   status: ok
@@ -33,9 +46,13 @@
   codigo: '24369'
   frequencia: M
   unidade: '%'
+  agregacao_anual: media
   transformacao: nivel
   icaap: true
+  adverso: alta
+  tipo_choque: nivel
   status: ok
+  sinais_esperados: {pib: '-'}
 - id: pim
   nome: PIM-PF indústria geral, índice com ajuste sazonal
   bloco: BRA
@@ -43,8 +60,11 @@
   codigo: t/8888/n1/all/v/12607/c544/129314
   frequencia: M
   unidade: índice 2022=100
+  agregacao_anual: media
   transformacao: var_aa
   icaap: true
+  adverso: baixa
+  tipo_choque: nivel
   status: ok
 - id: pmc_ampliado
   nome: PMC varejo ampliado, volume com ajuste sazonal
@@ -53,8 +73,11 @@
   codigo: t/8881/n1/all/v/7170/c11046/56736
   frequencia: M
   unidade: índice 2022=100
+  agregacao_anual: media
   transformacao: var_aa
   icaap: true
+  adverso: baixa
+  tipo_choque: nivel
   status: ok
 - id: pms
   nome: PMS volume de serviços, com ajuste sazonal
@@ -63,8 +86,11 @@
   codigo: t/5906/n1/all/v/7168/c11046/56726
   frequencia: M
   unidade: índice 2022=100
+  agregacao_anual: media
   transformacao: var_aa
   icaap: true
+  adverso: baixa
+  tipo_choque: nivel
   status: ok
 - id: confianca_empresarial
   nome: ICEI geral (CNI)
@@ -73,8 +99,11 @@
   codigo: CNI12_ICEIGER12
   frequencia: M
   unidade: índice
+  agregacao_anual: media
   transformacao: nivel
   icaap: true
+  adverso: baixa
+  tipo_choque: nivel
   status: ok
   nota: ICEI/CNI no lugar da sondagem FGV (paga). Ipeadata porque o SGS 7341 só traz um ponto por trimestre.
 - id: confianca_consumidor
@@ -84,8 +113,11 @@
   codigo: '4393'
   frequencia: M
   unidade: índice
+  agregacao_anual: media
   transformacao: nivel
   icaap: true
+  adverso: baixa
+  tipo_choque: nivel
   status: ok
   nota: ICC Fecomercio-SP no lugar da sondagem FGV (paga).
 - id: primario_rs
@@ -95,8 +127,9 @@
   codigo: '4649'
   frequencia: M
   unidade: R$ milhões
+  agregacao_anual: soma
   transformacao: soma_12m
-  icaap: true
+  icaap: false
   status: ok
   nota: 'Critério NFSP: valor positivo = déficit; negativo = superávit.'
 - id: primario_pib
@@ -106,8 +139,9 @@
   codigo: '5793'
   frequencia: M
   unidade: '% PIB'
+  agregacao_anual: fim
   transformacao: nivel
-  icaap: true
+  icaap: false
   status: ok
   nota: 'Critério NFSP: valor positivo = déficit; negativo = superávit.'
 - id: primario_rs_sup
@@ -117,8 +151,11 @@
   derivada: -1 * primario_rs
   frequencia: M
   unidade: R$ milhões
+  agregacao_anual: soma
   transformacao: soma_12m
   icaap: true
+  adverso: baixa
+  tipo_choque: nivel
   status: ok
   nota: positivo = superávit
 - id: primario_pib_sup
@@ -128,8 +165,11 @@
   derivada: -1 * primario_pib
   frequencia: M
   unidade: '% PIB'
+  agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: baixa
+  tipo_choque: nivel
   status: ok
   nota: positivo = superávit
 - id: dbgg_pib
@@ -139,8 +179,11 @@
   codigo: '13762'
   frequencia: M
   unidade: '% PIB'
+  agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: alta
+  tipo_choque: nivel
   status: ok
 - id: balanca_comercial
   nome: Balança comercial (exportações - importações, FOB)
@@ -149,8 +192,11 @@
   codigo: balanca
   frequencia: M
   unidade: US$
+  agregacao_anual: soma
   transformacao: soma_12m
   icaap: true
+  adverso: baixa
+  tipo_choque: nivel
   status: ok
 - id: ptax
   nome: PTAX venda, US$
@@ -159,8 +205,11 @@
   codigo: '1'
   frequencia: D
   unidade: R$/US$
+  agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: alta
+  tipo_choque: nivel
   status: ok
 - id: ptax_media_mensal
   nome: PTAX venda, média mensal
@@ -169,8 +218,11 @@
   derivada: media_mensal(ptax)
   frequencia: M
   unidade: R$/US$
+  agregacao_anual: media
   transformacao: nivel
   icaap: true
+  adverso: alta
+  tipo_choque: nivel
   status: ok
   nota: Só meses encerrados.
 - id: ipca
@@ -180,8 +232,11 @@
   codigo: '433'
   frequencia: M
   unidade: '% a.m.'
+  agregacao_anual: composta
   transformacao: acum_12m
   icaap: true
+  adverso: alta
+  tipo_choque: taxa
   status: ok
 - id: ipca_livres
   nome: IPCA itens livres
@@ -190,8 +245,11 @@
   codigo: '11428'
   frequencia: M
   unidade: '% a.m.'
+  agregacao_anual: composta
   transformacao: acum_12m
   icaap: true
+  adverso: alta
+  tipo_choque: taxa
   status: ok
 - id: igpm
   nome: IGP-M
@@ -200,8 +258,11 @@
   codigo: '189'
   frequencia: M
   unidade: '% a.m.'
+  agregacao_anual: composta
   transformacao: acum_12m
   icaap: true
+  adverso: alta
+  tipo_choque: taxa
   status: ok
 - id: selic_meta
   nome: Meta Selic
@@ -210,8 +271,11 @@
   codigo: '432'
   frequencia: D
   unidade: '% a.a.'
+  agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: alta
+  tipo_choque: nivel
   status: ok
 - id: selic_diaria
   nome: Taxa Selic diária efetiva
@@ -220,6 +284,7 @@
   codigo: '11'
   frequencia: D
   unidade: '% a.d.'
+  agregacao_anual: media
   transformacao: nivel
   icaap: false
   status: ok
@@ -230,8 +295,11 @@
   codigo: '29037'
   frequencia: M
   unidade: '%'
+  agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: neutro
+  tipo_choque: nivel
   status: ok
 - id: credito_total
   nome: Saldo da carteira de crédito total
@@ -240,6 +308,7 @@
   codigo: '20539'
   frequencia: M
   unidade: R$ milhões
+  agregacao_anual: fim
   transformacao: var_aa
   icaap: false
   status: ok
@@ -250,8 +319,11 @@
   codigo: '20622'
   frequencia: M
   unidade: '% PIB'
+  agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: neutro
+  tipo_choque: nivel
   status: ok
 - id: credito_pj_pib
   nome: Crédito PJ / PIB
@@ -260,8 +332,11 @@
   codigo: '20623'
   frequencia: M
   unidade: '% PIB'
+  agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: neutro
+  tipo_choque: nivel
   status: ok
 - id: credito_pf_pib
   nome: Crédito PF / PIB
@@ -270,8 +345,11 @@
   codigo: '20624'
   frequencia: M
   unidade: '% PIB'
+  agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: neutro
+  tipo_choque: nivel
   status: ok
 - id: inad_pf_livres
   nome: Inadimplência PF, recursos livres
@@ -280,9 +358,13 @@
   codigo: '21112'
   frequencia: M
   unidade: '%'
+  agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: alta
+  tipo_choque: nivel
   status: ok
+  sinais_esperados: {selic: '+', pib: '-', desemprego: '+'}
 - id: inad_pj_livres
   nome: Inadimplência PJ, recursos livres
   bloco: BRA
@@ -290,9 +372,13 @@
   codigo: '21086'
   frequencia: M
   unidade: '%'
+  agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: alta
+  tipo_choque: nivel
   status: ok
+  sinais_esperados: {selic: '+', pib: '-', desemprego: '+'}
 - id: inad_total_livres
   nome: Inadimplência total, recursos livres
   bloco: BRA
@@ -300,9 +386,13 @@
   codigo: '21085'
   frequencia: M
   unidade: '%'
+  agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: alta
+  tipo_choque: nivel
   status: ok
+  sinais_esperados: {selic: '+', pib: '-', desemprego: '+'}
 - id: ibovespa
   nome: Ibovespa (fechamento)
   bloco: BRA
@@ -310,8 +400,11 @@
   codigo: ^BVSP
   frequencia: D
   unidade: pontos
+  agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: baixa
+  tipo_choque: nivel
   status: ok
 - id: embi_br
   nome: EMBI+ Risco-Brasil (JP Morgan)
@@ -320,8 +413,11 @@
   codigo: JPM366_EMBI366
   frequencia: D
   unidade: pontos-base
+  agregacao_anual: media
   transformacao: nivel
   icaap: true
+  adverso: alta
+  tipo_choque: nivel
   status: historico
   nota: 'Série congelada: INATIVA no Ipeadata, último valor em 2024-07-30. Sem substituto gratuito
     para o Brasil.'
@@ -332,8 +428,11 @@
   codigo: BAMLEMRLCRPILAOAS
   frequencia: D
   unidade: '%'
+  agregacao_anual: media
   transformacao: nivel
   icaap: true
+  adverso: alta
+  tipo_choque: nivel
   status: proxy
   nota: 'Sem CDS gratuito e EMBI+ descontinuado. Proxy FRACA: OAS ICE BofA de corporativos da América
     Latina, não é risco soberano do Brasil. FRED limita o histórico das séries ICE.'
@@ -344,8 +443,11 @@
   codigo: '27574'
   frequencia: M
   unidade: índice
+  agregacao_anual: media
   transformacao: var_aa
   icaap: true
+  adverso: baixa
+  tipo_choque: nivel
   status: proxy
   nota: CRB é pago. IC-Br (BCB) é índice de commodities em R$, inclui efeito do câmbio.
 - id: focus_ipca
@@ -440,6 +542,50 @@
   icaap: false
   status: ok
   horizontes: *id001
+- id: focus_primario
+  nome: Focus Resultado primário (% PIB, + = superávit), mediana
+  bloco: BRA
+  fonte: focus
+  codigo: anual:Resultado primário:{h}
+  frequencia: D
+  unidade: '% PIB'
+  transformacao: nivel
+  icaap: false
+  status: ok
+  horizontes: *id001
+- id: focus_dbgg
+  nome: Focus Dívida bruta do governo geral (% PIB), mediana
+  bloco: BRA
+  fonte: focus
+  codigo: anual:Dívida bruta do governo geral:{h}
+  frequencia: D
+  unidade: '% PIB'
+  transformacao: nivel
+  icaap: false
+  status: ok
+  horizontes: *id001
+- id: focus_balanca
+  nome: Focus Balança comercial, saldo (US$ bilhões), mediana
+  bloco: BRA
+  fonte: focus
+  codigo: anual:Balança comercial:{h}:Saldo
+  frequencia: D
+  unidade: US$ bilhões
+  transformacao: nivel
+  icaap: false
+  status: ok
+  horizontes: *id001
+- id: pib_nominal_12m
+  nome: PIB acumulado em 12 meses, valores correntes
+  bloco: BRA
+  fonte: sgs
+  codigo: '4382'
+  frequencia: M
+  unidade: R$ milhões
+  agregacao_anual: fim
+  transformacao: nivel
+  icaap: false
+  status: ok
 - id: pib_eua
   nome: PIB real EUA, variação trimestral anualizada
   bloco: EXT
@@ -447,20 +593,26 @@
   codigo: A191RL1Q225SBEA
   frequencia: Q
   unidade: '% a.a.'
+  agregacao_anual: media
   transformacao: nivel
   icaap: true
+  adverso: baixa
+  tipo_choque: taxa
   status: ok
 - id: sp500
   nome: S&P 500
   bloco: EXT
-  fonte: fred
-  codigo: SP500
+  fonte: yfinance
+  codigo: ^GSPC
   frequencia: D
   unidade: pontos
+  agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: baixa
+  tipo_choque: nivel
   status: ok
-  nota: FRED publica só os últimos 10 anos.
+  nota: Yahoo Finance (^GSPC) com histórico desde 1990; o FRED publica só os últimos 10 anos.
 - id: fed_funds
   nome: Fed Funds efetiva
   bloco: EXT
@@ -468,8 +620,11 @@
   codigo: DFF
   frequencia: D
   unidade: '% a.a.'
+  agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: alta
+  tipo_choque: nivel
   status: ok
 - id: ust10
   nome: Treasury 10 anos
@@ -478,8 +633,11 @@
   codigo: DGS10
   frequencia: D
   unidade: '% a.a.'
+  agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: alta
+  tipo_choque: nivel
   status: ok
 - id: vix
   nome: VIX
@@ -488,8 +646,11 @@
   codigo: VIXCLS
   frequencia: D
   unidade: pontos
+  agregacao_anual: media
   transformacao: nivel
   icaap: true
+  adverso: alta
+  tipo_choque: nivel
   status: ok
 - id: eurusd
   nome: EUR/USD
@@ -498,8 +659,11 @@
   codigo: DEXUSEU
   frequencia: D
   unidade: US$/EUR
+  agregacao_anual: fim
   transformacao: nivel
   icaap: true
+  adverso: baixa
+  tipo_choque: nivel
   status: ok
   nota: 'Divulgação semanal pelo FRED: defasagem de cerca de uma semana.'
 - id: icbr_usd
@@ -509,7 +673,10 @@
   derivada: crb / ptax_media_mensal
   frequencia: M
   unidade: índice
+  agregacao_anual: media
   transformacao: var_aa
   icaap: true
+  adverso: baixa
+  tipo_choque: nivel
   status: proxy
   nota: IC-Br (id crb) dividido pela PTAX média do mês; aproxima commodities sem o câmbio.

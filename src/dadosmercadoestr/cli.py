@@ -11,6 +11,8 @@ from . import catalog, config, log, quality, runner
 from .store import Store
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
+cenarios_app = typer.Typer(no_args_is_help=True, help="Cenários base e estresse (ICAAP).")
+app.add_typer(cenarios_app, name="cenarios")
 
 
 @app.callback()
@@ -110,3 +112,47 @@ def export(
         for ind in items:
             path = store.export(ind.id, config.export_dir(), fmt, vintages)
             typer.echo(str(path) if path else f"sem dados: {ind.id}")
+
+
+@cenarios_app.command("gerar")
+def gerar_cenarios(
+    severidade: float = typer.Option(1.0, min=0.0, help="multiplica os choques"),
+    episodio: Optional[str] = typer.Option(None, help="padrão: episodio_icaap de cenarios/config.yaml"),
+    trava: bool = typer.Option(
+        True, "--trava/--no-trava",
+        help="choque acumulado = o mais adverso já atingido no episódio (premissa conservadora)",
+    ),
+) -> None:
+    """Gera a tabela ICAAP, as satélites e a figura em cenarios/output."""
+    from .cenarios import saida  # matplotlib só quando preciso
+
+    try:
+        res = saida.gerar(severidade, episodio, trava=trava)
+    except ValueError as exc:
+        typer.echo(f"erro: {exc}", err=True)
+        raise typer.Exit(1)
+    typer.echo(res.tabela[saida.COLUNAS_TELA].to_string(index=False, float_format="%.3f"))
+    typer.echo(f"episódio: {res.episodio.id} (severidade {severidade}, trava {'ligada' if trava else 'desligada'})")
+    fav = saida.lado_favoravel(res.tabela)
+    typer.echo("estresse do lado favorável da base: " + ("nenhum" if fav.empty else ""))
+    if not fav.empty:
+        typer.echo(fav.to_string(index=False))
+    typer.echo("\naba episodios (2029; PIB acumulado em 3 anos):")
+    typer.echo(res.sensibilidade.drop(columns=["nome"]).to_string(
+        index=False, float_format="%.3f", na_rep="NaN"))
+    typer.echo("\nsatelites.csv:")
+    typer.echo(saida.resumo_satelites(res.equacoes).to_string(index=False, float_format="%.3f"))
+    typer.echo(f"\njuro implícito da DBGG = Selic média − s; s = {res.spread_divida:.3f} p.p.")
+    typer.echo("satélites com R² < 0,30 (estresse por replay): " + (
+        ", ".join(f"{k} ({r:.2f})" for k, r in res.estresse.por_replay) or "nenhum"))
+    for caminho in res.arquivos:
+        typer.echo(str(caminho))
+
+
+@cenarios_app.command("listar-episodios")
+def listar_episodios() -> None:
+    """Mostra os episódios de cenarios/episodios.yaml."""
+    from .cenarios import estresse
+
+    for e in estresse.carregar_episodios():
+        typer.echo(f"{e.id:<16} {e.inicio:%Y-%m} a {e.fim:%Y-%m}  {e.nome}")

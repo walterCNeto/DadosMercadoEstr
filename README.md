@@ -57,13 +57,65 @@ Códigos, unidades e notas em [`catalog/indicators.yaml`](catalog/indicators.yam
 
 | Fonte | Indicadores |
 |---|---|
-| BCB SGS | `desemprego`, `confianca_consumidor`, `primario_rs`, `primario_pib`, `dbgg_pib`, `ptax`, `ipca`, `ipca_livres`, `igpm`, `selic_meta`, `selic_diaria`, `endividamento_pf_renda`, `credito_total`, `credito_total_pib`, `credito_pj_pib`, `credito_pf_pib`, `inad_pf_livres`, `inad_pj_livres`, `inad_total_livres`, `crb` (proxy) |
+| BCB SGS | `desemprego`, `confianca_consumidor`, `primario_rs`, `primario_pib`, `dbgg_pib`, `ptax`, `ipca`, `ipca_livres`, `igpm`, `selic_meta`, `selic_diaria`, `endividamento_pf_renda`, `credito_total`, `credito_total_pib`, `credito_pj_pib`, `credito_pf_pib`, `inad_pf_livres`, `inad_pj_livres`, `inad_total_livres`, `crb` (proxy), `pib_nominal_12m` |
 | IBGE SIDRA | `pib_real_aa`, `pib_real_tri`, `pim`, `pmc_ampliado`, `pms` |
-| BCB Focus (Olinda) | `focus_{ipca,pib,selic,cambio}_a0..a3` e `focus_top5_{ipca,pib,selic,cambio}_a0..a3` |
+| BCB Focus (Olinda) | `focus_{ipca,pib,selic,cambio,primario,dbgg,balanca}_a0..a3` e `focus_top5_{ipca,pib,selic,cambio}_a0..a3` |
 | Ipeadata OData | `confianca_empresarial`, `embi_br` (histórico) |
-| FRED | `cds_5a` (proxy), `pib_eua`, `sp500`, `fed_funds`, `ust10`, `vix`, `eurusd` |
-| Yahoo Finance | `ibovespa` |
+| FRED | `cds_5a` (proxy), `pib_eua`, `fed_funds`, `ust10`, `vix`, `eurusd` |
+| Yahoo Finance | `ibovespa`, `sp500` |
 | MDIC Comex Stat | `balanca_comercial` |
+
+## Cenários (2027–2029)
+
+```powershell
+dme cenarios listar-episodios
+dme cenarios gerar                                   # episódio do config.yaml, severidade 1.0
+dme cenarios gerar --severidade 1.5 --episodio gfc_2008
+```
+
+Saídas em `cenarios/output/` (não versionadas): `cenarios_AAAAMMDD.xlsx` (abas `cenarios`,
+`metadados`, `episodios`, `satelites`), `.csv`, `.png` e `satelites.csv`.
+
+- **Anualização** pelo campo `agregacao_anual` do catálogo: `fim`, `media`, `soma` ou `composta`.
+- **Base = Focus exato** (mediana da última pesquisa, sem reagregação): IPCA, PIB, Selic, câmbio,
+  primário (% PIB, + = superávit), DBGG e saldo da balança comercial (US$ bi × 1e9).
+  `ptax_media_mensal` é a média dos câmbios de fim de ano t-1 e t.
+- **Preços de mercado** (`ibovespa`, `sp500`, `eurusd`, `vix`, `ust10`, `fed_funds`): sem satélite;
+  base = último valor, estresse = choque do episódio sobre a base (são drivers). `pib_eua`: média dos 4 últimos
+  trimestres. `sp500` vem do Yahoo (`^GSPC`, desde 1990).
+- **Primário:** só `primario_pib_sup` é modelado (Focus); `primario_rs_sup` = % PIB × PIB nominal
+  projetado (PIB real × (1+IPCA), âncora no PIB 12 meses do SGS 4382), na base e no estresse.
+  As versões "+ = déficit" (`primario_rs`, `primario_pib`) saem da tabela ICAAP.
+- **Satélites trimestrais:** OLS com até 2 regressores macro (PIB a/a, Selic fim de tri, IPCA do
+  tri, variação log do câmbio) mais a defasagem opcional, por AICc; dependente agregada ao
+  trimestre pelo critério anual e anualizada na saída. Níveis entram como variação log.
+  A trajetória macro trimestral é o realizado até o 3º tri do ano corrente e, depois, o Focus
+  (Selic/câmbio interpolados entre fins de ano; PIB e IPCA em trimestres iguais).
+  `satelites.csv` traz n, R², coeficientes, erros-padrão e p-valores.
+- **Estresse:** [`cenarios/episodios.yaml`](cenarios/episodios.yaml). Choque do ano k = valor do
+  episódio no k-ésimo bloco de 12 meses − valor em t0 (bloco anterior ao início da janela; para
+  séries de fim de período, o valor em t0), em log para níveis e em diferença para taxas, pp,
+  spreads, fluxos e séries que cruzam zero; sem tendência pré-episódio.
+- **Episódio:** [`cenarios/config.yaml`](cenarios/config.yaml) (`episodio_icaap`, hoje
+  `recessao_2014`, com justificativa nos metadados); `--episodio` sobrepõe. A aba `episodios`
+  traz, para os quatro episódios e a base, PIB acumulado em 3 anos e IPCA, Selic, câmbio,
+  inadimplência PF/PJ e desemprego em 2029, como sensibilidade.
+- **Encadeamento driver → satélite:** recebem o choque do episódio os drivers `pib_real_aa`,
+  `ipca`, `selic_meta`, `ptax`, `embi_br`, `cds_5a`, `ibovespa`, `sp500`, `vix`, `ust10`,
+  `fed_funds`, `eurusd`, `pib_eua`, `crb`. Todo indicador com satélite é a mesma equação da base
+  projetada com PIB, IPCA, Selic e câmbio estressados; câmbio médio, ICBR e primário em R$ são
+  identidades. Sem satélite e sem driver (hoje `primario_pib_sup`, `primario_rs_sup` e
+  `balanca_comercial`): `NaN`, com aviso na coluna `sinalizacao`.
+- **DBGG:** d(t) = d(t-1)(1+i)/((1+π)(1+g)) − primário(t), com i = Selic média do ano (média dos
+  quatro fins de trimestre), π = IPCA, g = PIB real. No estresse é a identidade (primário da
+  base, que não tem driver). Na base a tabela mantém o Focus; a identidade e a diferença contra o
+  Focus ficam nos `metadados`.
+- **Trava de adversidade** (`--trava`, padrão; `--no-trava` desliga): cada indicador ICAAP tem
+  `adverso: alta|baixa` e `tipo_choque: nivel|taxa` no catálogo. `nivel`: o choque acumulado em cada
+  ano é o mais adverso já atingido (partindo de zero em t0), nunca revertendo. `taxa` (séries que
+  já são variação: `pib_real_aa`, `ipca`, `ipca_livres`, `igpm`, `pib_eua`): trava ano a ano, o
+  choque favorável vira 0 e o pior valor não é carregado. Documentadas na aba `metadados`.
+- **`cds_5a`:** choque = Δ `embi_br` do episódio (p.b.) / 100 somado à base.
 
 ## Limitações
 
