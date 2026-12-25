@@ -1,5 +1,5 @@
 {
- "gerado_em": "2026-12-24",
+ "gerado_em": "2026-12-25",
  "anos": [
   2027,
   2028,
@@ -14,7 +14,7 @@
  "severidade": 1.0,
  "trava": true,
  "data_focus": "2026-12-18",
- "vintage": "2026-12-24 19:03:04.174969",
+ "vintage": "2026-12-25 18:54:57.847584",
  "spread_divida": 1.7694223324994656,
  "justificativa": "A recessão de 2014-2017 é um choque doméstico de atividade e renda, o canal por onde o estresse chega à carteira de crédito: é o episódio de maior queda acumulada do PIB sobre a base (-5,7% em 3 anos, rodada de 2026-12-21), com desemprego em 11,6% em 2029 (base 5,6%; piso conservador: base + Δ realizado no episódio) e câmbio a 9,1 (base 5,6), e dispara inadimplência de PF e PJ. Não é o mais severo em todas as dimensões: Selic e inadimplência de PJ são maiores nos episódios de 2001 e de 2020 (a janela da covid inclui o ciclo de alta de juros de 2021-22, que reage à inflação pós-pandemia e não à recessão; 2001-2004 é um choque de confiança com outro regime monetário e PIB acumulado de apenas -0,3%). Esses episódios ficam na aba `episodios` como sensibilidade. Os valores de PIB acumulado de cada episódio vêm de choques por ano, com a trava ano a ano nas séries em taxa.",
  "por_replay": [
@@ -38,7 +38,7 @@
  "campos": [
   {
    "campo": "gerado em",
-   "valor": "2026-12-24"
+   "valor": "2026-12-25"
   },
   {
    "campo": "data do Focus",
@@ -46,7 +46,7 @@
   },
   {
    "campo": "vintage mais recente dos dados",
-   "valor": "2026-12-24 19:03:04.174969"
+   "valor": "2026-12-25 18:54:57.847584"
   },
   {
    "campo": "episódio",
